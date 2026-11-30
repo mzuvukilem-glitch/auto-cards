@@ -1,5 +1,7 @@
+import { buildBudgetModel, combine } from '../../shared/budget.ts';
 import { VARIANCE_GROUP_KEYS, emptyByCategory, emptyByGroup, type CategoryKey, type VarianceGroupKey } from '../../shared/categories.ts';
 import type {
+  BudgetModel,
   ByCategory,
   CompareReport,
   CompareSide,
@@ -93,3 +95,13 @@ export const riderCalc = (itemId: number, name: string, lines: RiderCalc['lines'
   lines,
   total: lines.reduce((s, l) => s + l.total, 0),
 });
+
+/** An organisation's budget model: `byCategory` is its spend over the period, shared across `weeks` planned weeks. */
+export const budgetModel = (
+  slug = 'felice',
+  name = 'Felice',
+  byCategory: Partial<ByCategory> = { headline: 9000, resident: 3000, standard: 1500 },
+  weeks = 3,
+  percent = 0,
+): BudgetModel => buildBudgetModel({ slug, name }, cats(byCategory), weeks, percent);
+export const budgetReport = (orgs: BudgetModel[] = [budgetModel()], from = '2025-07', to = '2026-06') => combine(from, to, orgs);

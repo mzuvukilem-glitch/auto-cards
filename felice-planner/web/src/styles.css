@@ -840,3 +840,24 @@ tfoot td {
 .price-list td:last-child {
   width: 40px;
 }
+
+/* Budget model */
+.budget-adjust {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+  margin: 1rem 0 0.5rem;
+}
+.budget-adjust > div:first-child {
+  min-width: 260px;
+}
+.budget-adjust label {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.budget-steps {
+  display: flex;
+  gap: 0.35rem;
+}

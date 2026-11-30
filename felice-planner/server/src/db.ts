@@ -61,6 +61,13 @@ CREATE TABLE IF NOT EXISTS recurring_items (
   dj           INTEGER NOT NULL DEFAULT 0 CHECK (dj IN (0, 1))
 );
 
+-- The budget adjustment of an organisation, in percent: positive raises the budget model, negative lowers it.
+-- No row means no adjustment.
+CREATE TABLE IF NOT EXISTS budget_settings (
+  org_id  INTEGER PRIMARY KEY REFERENCES organisations(id),
+  percent REAL    NOT NULL DEFAULT 0 CHECK (percent BETWEEN -100 AND 1000)
+);
+
 -- The rider price list of an organisation: what each drink or item costs (including VAT).
 CREATE TABLE IF NOT EXISTS rider_prices (
   id         INTEGER PRIMARY KEY,

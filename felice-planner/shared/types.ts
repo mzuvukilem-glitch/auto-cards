@@ -401,3 +401,40 @@ export interface RestoreResult {
   /** The file the current data was saved to just before restoring, so a restore can be undone. Only when applied. */
   safetyCopy: string | null;
 }
+// ---------------------------------------------------------------------------
+// Budget model
+// ---------------------------------------------------------------------------
+/** Spend by category and the overall figure, which is always the categories added up. */
+export interface BudgetFigures {
+  byCategory: ByCategory;
+  total: number;
+}
+/** What is spent now (the baseline) next to the same figures moved by the budget adjustment. */
+export interface BudgetSide {
+  baseline: BudgetFigures;
+  adjusted: BudgetFigures;
+}
+/** The budget model of one organisation over a period. */
+export interface BudgetModel {
+  slug: string;
+  name: string;
+  /** Weeks in the period that have a plan. Weeks with nothing planned are not counted. */
+  weeks: number;
+  /** The saved adjustment, in percent. Positive raises the budget, negative lowers it. */
+  percent: number;
+  /** The average week: planned spend in the period divided by its weeks. */
+  weekly: BudgetSide;
+  /** The whole period: planned spend added up. */
+  period: BudgetSide;
+}
+/** The budget model for one organisation (one entry in `orgs`) or the combined view (one entry per organisation). */
+export interface BudgetReport {
+  from: string;
+  to: string;
+  orgs: BudgetModel[];
+  /**
+   * The organisations added together: each one's own average week and own adjustment, summed. `percent` is the
+   * adjustment that this comes to overall, so it is the saved percentage when there is one organisation.
+   */
+  combined: Omit<BudgetModel, 'slug' | 'name'>;
+}

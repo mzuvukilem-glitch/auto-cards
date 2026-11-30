@@ -4,6 +4,7 @@ import type {
   ActualSheetList,
   ActualWeekDetail,
   ActualWeekSummary,
+  BudgetReport,
   VarianceReport,
   CompareMode,
   CompareReport,
@@ -177,6 +178,11 @@ function orgApi(slug: string) {
       ),
     variance: (from: string, to: string, groupBy: GroupBy) =>
       request<VarianceReport>('GET', `${base}/reports/variance?${qs({ from, to, groupBy })}`),
+
+    /** The budget model. `percent` tries another percentage without saving it. */
+    budget: (from: string, to: string, percent?: number) => request<BudgetReport>('GET', `${base}/budget?${qs({ from, to, percent })}`),
+    saveBudget: (percent: number) => request<{ percent: number }>('PUT', `${base}/budget`, { percent }),
+    budgetExportUrl: (from: string, to: string, percent?: number) => `/api${base}/budget/export.xlsx?${qs({ from, to, percent })}`,
   };
 }
 
@@ -199,6 +205,9 @@ const master = {
   /** One combined month against another. */
   compareMonths: (a: string, b: string) => request<CompareReport>('GET', `/master/compare?${qs({ mode: 'month', a, b })}`),
   exportUrl: (from: string, to: string, groupBy: GroupBy) => `/api/master/export.xlsx?${qs({ from, to, groupBy })}`,
+  /** The budget model of every organisation, and the two together. `percent` tries one percentage for all of them. */
+  budget: (from: string, to: string, percent?: number) => request<BudgetReport>('GET', `/master/budget?${qs({ from, to, percent })}`),
+  budgetExportUrl: (from: string, to: string, percent?: number) => `/api/master/budget/export.xlsx?${qs({ from, to, percent })}`,
 };
 
 /** Backing up and restoring the whole database (every organisation). */

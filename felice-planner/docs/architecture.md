@@ -132,7 +132,7 @@ Routes: `/master`, `/master/reports`, `/master/actuals`, `/master/compare`, and 
 | `db.ts` | Opens the database, creates the schema, seeds the organisations, and runs upgrades. |
 | `stores.ts` | `createStores(db)` makes one **Scope** (`{ orgs, repo, reports }`) per organisation and one combined Scope. |
 | `repo.ts` | All reads and writes of weeks, line items, recurring costs, resident DJs (add, bulk import, payment schedule), riders and rider prices, and imported actuals. Takes the list of organisations it may touch. |
-| `reports.ts` | Summaries by month or week, top spend by name, comparisons, line-item listings, resident DJ bookings per month, and planned against actual (`variance`). |
+| `reports.ts` | Summaries by month or week, top spend by name, comparisons, line-item listings, resident DJ bookings per month, planned against actual (`variance`), and the budget model (`budget`). |
 | `excel.ts` | Builds exports and the payment schedule, and parses imports, resident DJ lists and rider price lists (ExcelJS). |
 | `templates.ts` | Builds the downloadable import templates (planned weeks, original planner layout, resident DJs as Excel and CSV, rider prices, actual expenditure) with example rows and a READ ME sheet. `GET /api/templates/:id` serves them. |
 | `actuals.ts` | Reads one tab of the weekly expense workbook: finds each section's SUBTOTAL, maps the section to a cost group, cross-checks the tab total, and applies any adjusted amounts. |
@@ -144,7 +144,7 @@ Routes: `/master`, `/master/reports`, `/master/actuals`, `/master/compare`, and 
 
 ### 3.3 Shared code (`shared/`)
 
-`categories.ts` defines the eight cost categories, which of them can recur, which carry a rider cost, the six **variance groups** used to compare plan with actual (`VARIANCE_GROUPS`, `groupOfCategory`), and the month helpers. `types.ts` defines the API contract. Both the web app and the server import these files, so the two sides cannot drift apart. Types are checked at build time by `npm run typecheck`.
+`categories.ts` defines the eight cost categories, which of them can recur, which carry a rider cost, the six **variance groups** used to compare plan with actual (`VARIANCE_GROUPS`, `groupOfCategory`), and the month helpers. `types.ts` defines the API contract. `budget.ts` holds the **budget model** arithmetic (the average week, the percentage adjustment, combining organisations) so the server's saved figures and report and the web app's figures-as-you-type are worked out by the same code. Both the web app and the server import these files, so the two sides cannot drift apart. Types are checked at build time by `npm run typecheck`.
 
 ### 3.4 Scopes: how organisations are kept apart
 
@@ -255,6 +255,7 @@ erDiagram
 | `items` | One cost line in a week. `category` is one of the eight keys below. |
 | `recurring_items` | The standing costs added to every new week of an organisation. Only categories that can recur are accepted. |
 | `rider_prices` | An organisation's rider price list: item and cost including VAT. The name is unique per organisation, ignoring capitals. |
+| `budget_settings` | An organisation's budget adjustment in percent (-100 to 1000). One row per organisation; no row means no adjustment. Included in backups. |
 | `rider_lines` | The rider of one headline act or host: the items asked for, each with the **price it had when calculated** and a quantity. Deleted with its item (`ON DELETE CASCADE`), so removing a line or a week removes its rider. |
 | `actual_weeks` | One imported week of actual expenditure. **Unique per organisation, year, month and week number**, so importing a week again replaces it. `label` is the workbook tab it came from. It is separate from `weeks`: an actual week can exist with no plan. |
 | `actual_sections` | One row per section total of an imported week (`grp` is the variance group). `amount_cents` is what is used and `sheet_cents` is the subtotal printed on the sheet; they differ only when the amount was adjusted at import. **Only totals are stored, never the sheet's individual lines.** Deleted with their week (`ON DELETE CASCADE`). |

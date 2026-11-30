@@ -3,7 +3,7 @@ import { categoryLabel, groupTotals, hasRiderCost, weekLabel } from '../../share
 import type { ActualImportPreview, CompareReport, GroupBy, ImportResult } from '../../shared/types.ts';
 import { applyAdjustments, listSheets, loadWorkbook, readSheet, summarise, toPreviewSections } from './actuals.ts';
 import { TEMPLATES, templateById } from './templates.ts';
-import { buildExport, buildPaymentSchedule, parseResidentDjs, parseRiderPrices, parseWorkbook } from './excel.ts';
+import { buildBudgetExport, buildExport, buildPaymentSchedule, parseResidentDjs, parseRiderPrices, parseWorkbook } from './excel.ts';
 import type { NewDj, NewItem, NewPrice, NewRiderLine } from './repo.ts';
 import type { Backups } from './snapshot.ts';
 import type { Scope, Stores } from './stores.ts';
@@ -116,6 +116,9 @@ function adjustmentsFrom(value: unknown): Record<string, number> {
 
 const isDryRun = (req: Request) => req.query.dryRun === '1' || req.query.dryRun === 'true';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/** The percentage in the query, when the person is trying one out. Undefined means use the saved one. */
+const budgetOverride = (req: Request) => (req.query.percent === undefined ? undefined : v.percent(req.query.percent));
 
 function groupBy(value: unknown): GroupBy {
   if (value === undefined || value === 'month') return 'month';
@@ -341,6 +344,22 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
       .send(file);
   });
 
+  // --- Budget model -----------------------------------------------------------
+  // The average planned week and the same week moved by a percentage. ?percent= models another percentage
+  // without saving it; PUT saves the organisation's percentage, which the dashboard and the combined view use.
+  org.get('/budget', (req, res) => {
+    const { from, to } = v.period(req.query.from, req.query.to);
+    res.json(scopeOf(res).reports.budget(from, to, budgetOverride(req)));
+  });
+  org.put('/budget', (req, res) => {
+    res.json({ percent: scopeOf(res).repo.setBudgetPercent(v.percent(body(req).percent)) });
+  });
+  org.get('/budget/export.xlsx', async (req, res) => {
+    const { reports, orgs } = scopeOf(res);
+    const { from, to } = v.period(req.query.from, req.query.to);
+    const file = await buildBudgetExport(reports.budget(from, to, budgetOverride(req)), `${orgs[0]!.name}`);
+    res.type(XLSX).attachment(`${orgs[0]!.slug}_budget_${from.key}_to_${to.key}.xlsx`).send(file);
+  });
   // --- Actual expenditure ----------------------------------------------------
   // One tab of the weekly expense workbook is one week. Only the section totals are read and stored.
   org.get('/actuals', (req, res) => {
@@ -534,6 +553,16 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
       .send(file);
   });
 
+  master.get('/budget', (req, res) => {
+    const { from, to } = v.period(req.query.from, req.query.to);
+    res.json(scopeOf(res).reports.budget(from, to, budgetOverride(req)));
+  });
+  master.get('/budget/export.xlsx', async (req, res) => {
+    const { reports } = scopeOf(res);
+    const { from, to } = v.period(req.query.from, req.query.to);
+    const file = await buildBudgetExport(reports.budget(from, to, budgetOverride(req)), 'Combined');
+    res.type(XLSX).attachment(`combined_budget_${from.key}_to_${to.key}.xlsx`).send(file);
+  });
   root.use('/master', master);
 
   return root;

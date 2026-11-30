@@ -211,6 +211,8 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
       'UPDATE recurring_items SET category = ?, name = ?, amount_cents = ?, rider_cents = ?, notes = ? WHERE id = ?',
     ),
     deleteRecurring: db.prepare('DELETE FROM recurring_items WHERE id = ?'),
+    budgetPercents: db.prepare(`SELECT org_id, percent FROM budget_settings WHERE org_id IN ${inOrgs}`),
+    saveBudgetPercent: db.prepare('INSERT INTO budget_settings (org_id, percent) VALUES (?, ?) ON CONFLICT (org_id) DO UPDATE SET percent = excluded.percent'),
     actualWeeksInRange: db.prepare(
       `SELECT * FROM actual_weeks WHERE org_id IN ${inOrgs} AND (year * 100 + month) BETWEEN ? AND ? ORDER BY year, month, week_no, org_id`,
     ),
@@ -607,6 +609,17 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
         }
       });
       return targets.map((t) => requireItem(t.id));
+    },
+
+    /** The saved budget adjustment of each organisation in scope, in percent. An organisation with none is absent. */
+    budgetPercents(): Map<number, number> {
+      return new Map((q.budgetPercents.all(...ids) as Row[]).map((r) => [Number(r.org_id), Number(r.percent)]));
+    },
+
+    /** Saves the budget adjustment (percent, positive or negative) of the organisation. */
+    setBudgetPercent(percent: number): number {
+      q.saveBudgetPercent.run(writeOrg(), percent);
+      return percent;
     },
 
     recurringItems(): RecurringItem[] {

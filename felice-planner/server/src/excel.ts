@@ -9,12 +9,13 @@ import {
   weekLabel,
   type CategoryKey,
 } from '../../shared/categories.ts';
-import type { Organisation, PaymentSchedule, SummaryReport } from '../../shared/types.ts';
+import type { BudgetModel, BudgetReport, Organisation, PaymentSchedule, SummaryReport } from '../../shared/types.ts';
 import type { NewDj, NewItem, NewPrice, WeekInput } from './repo.ts';
 import { HttpError } from './validate.ts';
 
 const MONEY_FORMAT = '"R" #,##0.00';
 const MAX_WARNINGS = 60;
+const PERCENT_FORMAT = '+0.##"%";-0.##"%";0"%"';
 const zar = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR' });
 const fmt = (cents: number) => zar.format(cents / 100);
 
@@ -685,4 +686,57 @@ function parsePlanner(ws: ExcelJS.Worksheet, year: number, warn: (m: string) => 
   }
 
   return columns.map((c) => ({ year, month: c.month, weekNo: c.weekNo, items: items.get(c.col)! }));
+}
+
+/** "+10%", "-5%" or "no adjustment", for a budget adjustment. */
+function adjustmentText(percent: number): string {
+  return percent === 0 ? 'no adjustment' : `${percent > 0 ? '+' : ''}${percent}%`;
+}
+
+/**
+ * The budget model as a workbook: one sheet per organisation, and a Combined sheet first when there are several.
+ * Each sheet shows the average week and the whole period, now and adjusted, by category.
+ */
+export async function buildBudgetExport(report: BudgetReport, title: string): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Alur & Felice Planner';
+  wb.created = new Date();
+  const combined = report.orgs.length > 1;
+
+  const sheet = (name: string, model: Pick<BudgetModel, 'weeks' | 'percent' | 'weekly' | 'period'>, heading: string) => {
+    const ws = wb.addWorksheet(name);
+    ws.addRow([`${heading}: budget model`]).font = { bold: true, size: 14 };
+    ws.addRow([`Period ${report.from} to ${report.to}. Weeks planned: ${model.weeks}. Budget adjustment: ${adjustmentText(model.percent)}.`]);
+    ws.addRow(['The average week is the planned spend in the period divided by its weeks. Adjusted figures are the current figures moved by the percentage.']);
+    ws.addRow([]);
+    const header = ws.addRow(['Category', 'Average week now', 'Average week adjusted', 'Change', 'Whole period now', 'Whole period adjusted', 'Change']);
+    header.font = { bold: true };
+    for (const c of CATEGORIES) {
+      const w = [model.weekly.baseline.byCategory[c.key], model.weekly.adjusted.byCategory[c.key]] as const;
+      const p = [model.period.baseline.byCategory[c.key], model.period.adjusted.byCategory[c.key]] as const;
+      ws.addRow([c.label, w[0], w[1], Math.round((w[1] - w[0]) * 100) / 100, p[0], p[1], Math.round((p[1] - p[0]) * 100) / 100]);
+    }
+    const w = [model.weekly.baseline.total, model.weekly.adjusted.total] as const;
+    const p = [model.period.baseline.total, model.period.adjusted.total] as const;
+    ws.addRow(['Overall', w[0], w[1], Math.round((w[1] - w[0]) * 100) / 100, p[0], p[1], Math.round((p[1] - p[0]) * 100) / 100]).font = { bold: true };
+    ws.getColumn(1).width = 24;
+    for (let c = 2; c <= 7; c++) {
+      ws.getColumn(c).width = 22;
+      ws.getColumn(c).numFmt = MONEY_FORMAT;
+    }
+    return ws;
+  };
+
+  if (combined) {
+    const ws = sheet('Combined', report.combined, title);
+    ws.addRow([]);
+    ws.addRow(['By organisation']).font = { bold: true };
+    ws.addRow(['Organisation', 'Average week now', 'Average week adjusted', 'Change', 'Adjustment']).font = { bold: true };
+    for (const o of report.orgs) {
+      const row = ws.addRow([o.name, o.weekly.baseline.total, o.weekly.adjusted.total, Math.round((o.weekly.adjusted.total - o.weekly.baseline.total) * 100) / 100, o.percent]);
+      row.getCell(5).numFmt = PERCENT_FORMAT;
+    }
+  }
+  for (const o of report.orgs) sheet(o.name, o, `${o.name}`);
+  return Buffer.from(await wb.xlsx.writeBuffer());
 }

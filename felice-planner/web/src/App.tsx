@@ -8,11 +8,13 @@ import { OrgLogo } from './logos.tsx';
 import { OrgLayout, OrganisationsProvider } from './org.tsx';
 import { ActualsPage } from './pages/Actuals.tsx';
 import { BackupPage } from './pages/Backup.tsx';
+import { BudgetPage } from './pages/Budget.tsx';
 import { ComparePage } from './pages/Compare.tsx';
 import { DashboardPage } from './pages/Dashboard.tsx';
 import { DataPage } from './pages/Data.tsx';
 import { LoginPage } from './pages/Login.tsx';
 import { MasterActualsPage } from './pages/MasterActuals.tsx';
+import { MasterBudgetPage } from './pages/MasterBudget.tsx';
 import { MasterComparePage } from './pages/MasterCompare.tsx';
 import { MasterDashboardPage } from './pages/MasterDashboard.tsx';
 import { MasterReportsPage } from './pages/MasterReports.tsx';
@@ -28,6 +30,7 @@ const MASTER_NAV = [
   { to: '/master/reports', label: 'Combined reports', end: false },
   { to: '/master/actuals', label: 'Plan vs actual', end: false },
   { to: '/master/compare', label: 'Compare', end: false },
+  { to: '/master/budget', label: 'Budget model', end: false },
 ];
 
 const ORG_NAV = [
@@ -38,6 +41,7 @@ const ORG_NAV = [
   { suffix: '/reports', label: 'Reports', end: false },
   { suffix: '/actuals', label: 'Plan vs actual', end: false },
   { suffix: '/compare', label: 'Compare', end: false },
+  { suffix: '/budget', label: 'Budget model', end: false },
   { suffix: '/data', label: 'Import & export', end: false },
 ];
 
@@ -89,6 +93,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
             <Route path="/master/reports" element={<MasterReportsPage />} />
             <Route path="/master/actuals" element={<MasterActualsPage />} />
             <Route path="/master/compare" element={<MasterComparePage />} />
+            <Route path="/master/budget" element={<MasterBudgetPage />} />
             <Route path="/backup" element={<BackupPage />} />
             <Route path="/o/:org" element={<OrgLayout />}>
               <Route index element={<DashboardPage />} />
@@ -99,6 +104,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
               <Route path="reports" element={<ReportsPage />} />
               <Route path="actuals" element={<ActualsPage />} />
               <Route path="compare" element={<ComparePage />} />
+              <Route path="budget" element={<BudgetPage />} />
               <Route path="data" element={<DataPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/master" replace />} />

@@ -13,6 +13,7 @@ How to use **Alur & Felice Planner** to plan weekly costs, keep recurring costs 
 6. [Reports](#6-reports)
 7. [Compare](#7-compare)
 8. [Plan vs actual](#8-plan-vs-actual)
+   * [Budget model](#budget-model)
 9. [Import and export](#9-import-and-export)
 10. [Master view (both companies)](#10-master-view-both-companies)
 11. [Common tasks](#11-common-tasks)
@@ -223,6 +224,19 @@ Choose **Plan vs actual** inside Felice or Alur, pick the period and **By month*
 
 The **Dashboard** has a *Plan vs actual* card with the same three figures and a chart; **Full report** opens this page.
 
+### Budget model
+**Budget model** (in the sidebar, for each company and in the master view) answers "what would a week cost if the budget went up or down by a percentage?". It starts from what is **planned**, not from actuals.
+
+1. Choose the months to base it on (the last 12 by default). A week counts only if something is planned in it. The **average week** is the planned spend in those months divided by the number of planned weeks, shown overall and for each category (Headline Acts, Resident DJs, Rider Costs, Standard Costs, Physical Marketing, Social Media, Hosts & Promoters, Other).
+2. Enter a percentage under **Adjust the budget by (%)**: positive raises it, negative lowers it (for example `10` or `-5`), or use the quick **+5% / +10% / −5% / −10%** buttons. Every category moves by that percentage, and the figures update as you type.
+3. You see the **overall cost for the week** now and adjusted, the change, and the **breakdown of the adjusted week** by category with each category's share. The same adjustment is also shown for the **whole period**. The overall figure is always the categories added up, so the breakdown adds up exactly.
+4. Press **Save as the budget** to keep the percentage for that company. Until you save, nothing else changes.
+5. Press **Download budget report (Excel)** for a workbook with the week and the period, now and adjusted, by category. It uses the percentage in the box, saved or not.
+
+**Dashboards.** Each company's dashboard has a **Budget model** card with its overall cost for the week now and adjusted, and the breakdown, using the saved percentage. The master dashboard has a combined card.
+
+**Combined view.** *Budget model* in the master view adds the companies together: each company's own average week and **its own saved percentage**, summed. It shows the combined overall cost for the week, the combined breakdown, and a table by company. To see what one percentage would do to all of them, type it under **Try one percentage for every company**. That is not saved. Its report has a *Combined* sheet and one sheet per company. Change a company's percentage on its own Budget model page.
+
 ## 9. Import and export
 
 Choose **Import & export** inside Felice or Alur.
@@ -295,6 +309,7 @@ Choose **Backup & restore** at the bottom of the sidebar (it is on every page). 
 | Add a resident DJ to a week | Company → Weekly planner → pick the week → Resident DJs → Name and Rate → Add. |
 | Add many resident DJs at once | The week → Import resident DJs from a file → choose file → Preview → Import. |
 | Start an import from a template | Company → Import & export (or the week's Resident DJs box) → the template link on the import card. |
+| Model the budget up or down by a percentage | Sidebar → Budget model → enter a percentage → Save as the budget, or Download budget report. |
 | Back up everything / restore a backup | Sidebar → Backup & restore → Download backup, or choose a file under Restore from a backup. |
 | Import the week's actual spend | Company → Import & export → Import actual expenditure → choose workbook → pick the tab → Preview → Import. |
 | See if I am over or under plan | Company (or All organisations) → Plan vs actual. |

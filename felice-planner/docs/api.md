@@ -19,6 +19,7 @@ The web app is the main client, but the API is plain JSON over HTTP and can be u
 7. [Recurring costs](#7-recurring-costs)
 8. [Reports for one organisation](#8-reports-for-one-organisation)
    * [Backup and restore](#9a-backup-and-restore) (the whole database, not one organisation)
+   * [Budget model](#9b-budget-model)
 9. [Import](#9-import)
    * [Import templates](#import-templates)
 10. [Actual expenditure and planned vs actual](#10-actual-expenditure-and-planned-vs-actual)
@@ -373,6 +374,33 @@ Downloads the file (`Content-Disposition: attachment`). `404` for an unknown id.
 | `actual-expenditure` | `actual-expenditure-template.xlsx` | [`POST /orgs/:org/actuals/sheets`](#post-apiorgsorgactualssheets) and `…/actuals/import`: two example weekly tabs |
 
 Every workbook template has a **READ ME** sheet that explains its columns.
+
+## 9b. Budget model
+
+The average planned week of an organisation and the same week moved by a percentage. A week counts only if something is planned in it (its total is above zero). Period figures are the planned spend itself; weekly figures are that divided by the planned weeks. Every overall figure is the categories added up.
+
+### `GET /api/orgs/:org/budget?from=2026-01&to=2026-06[&percent=10]`
+`from` and `to` are months (`YYYY-MM`). `percent` (-100 to 1000, two decimals kept) tries another percentage without saving it; without it the organisation's saved percentage is used (0 when none is saved).
+
+```json
+{ "from": "2026-01", "to": "2026-06",
+  "orgs": [ { "slug": "felice", "name": "Felice", "weeks": 2, "percent": 10,
+    "weekly": { "baseline": { "byCategory": { "headline": 8000, "rider": 1000, "...": 0 }, "total": 11000 },
+                "adjusted": { "byCategory": { "headline": 8800, "rider": 1100, "...": 0 }, "total": 12100 } },
+    "period": { "baseline": { "byCategory": { "...": 0 }, "total": 22000 }, "adjusted": { "byCategory": { "...": 0 }, "total": 24200 } } } ],
+  "combined": { "weeks": 2, "percent": 10, "weekly": { "baseline": {}, "adjusted": {} }, "period": { "baseline": {}, "adjusted": {} } } }
+```
+
+With one organisation, `combined` is that organisation's own figures.
+
+### `PUT /api/orgs/:org/budget`
+Body `{ "percent": 10 }`. Saves the organisation's budget adjustment (positive raises, negative lowers; -100 lowers it to nothing) and answers `{ "percent": 10 }`. This is what the dashboards and the combined view use. A value that is not a number from -100 to 1000 answers `400`.
+
+### `GET /api/orgs/:org/budget/export.xlsx?from=…&to=…[&percent=…]`
+The report as a workbook with one sheet for the organisation: the average week and the whole period, now and adjusted, by category, with the change.
+
+### `GET /api/master/budget?from=…&to=…[&percent=…]` · `GET /api/master/budget/export.xlsx?…`
+The same for every organisation: `orgs` has one entry each, with its own saved percentage, and `combined` adds them (each organisation's own average week and own percentage, summed; `percent` is what that comes to overall). `percent` here tries one percentage for **all** organisations without saving it. The report has a `Combined` sheet (with a by-organisation table) and a sheet per organisation. Read-only: there is no `PUT` here.
 
 ## 10. Actual expenditure and planned vs actual
 

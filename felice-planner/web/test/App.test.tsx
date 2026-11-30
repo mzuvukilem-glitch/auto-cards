@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { App } from '../src/App.tsx';
-import { summaryReport, varianceReport, compareReport, side } from './fixtures.ts';
+import { budgetReport, summaryReport, varianceReport, compareReport, side } from './fixtures.ts';
 import { ORGS, deferred, fail, freezeToday, mockApi, type MockApi } from './helpers.tsx';
 
 /** Every read a page makes when it first opens, answered with "nothing yet". */
@@ -13,6 +13,8 @@ const quiet = {
   'POST /auth/logout': { ok: true },
   'GET /master/summary': summaryReport(),
   'GET /master/top': [],
+  'GET /master/budget': budgetReport(),
+  'GET /orgs/felice/budget': budgetReport(),
   'GET /master/variance': varianceReport(),
   'GET /master/resident-bookings': { from: '', to: '', months: [], rows: [], totals: { bookings: 0, paid: 0, byMonth: {} } },
   'GET /master/compare': compareReport({ a: side({ key: 'a', label: 'A' }), b: side({ key: 'b', label: 'B' }) }),
@@ -129,6 +131,7 @@ describe('the sidebar', () => {
       ['Combined reports', '/master/reports'],
       ['Plan vs actual', '/master/actuals'],
       ['Compare', '/master/compare'],
+      ['Budget model', '/master/budget'],
     ]);
     expect(within(nav).getByRole('link', { name: 'Master dashboard' }).getAttribute('aria-current')).toBe('page');
   });
@@ -144,6 +147,7 @@ describe('the sidebar', () => {
       ['Reports', '/o/felice/reports'],
       ['Plan vs actual', '/o/felice/actuals'],
       ['Compare', '/o/felice/compare'],
+      ['Budget model', '/o/felice/budget'],
       ['Import & export', '/o/felice/data'],
     ]);
     expect(within(nav).getByRole('link', { name: 'Reports' }).getAttribute('aria-current')).toBe('page');

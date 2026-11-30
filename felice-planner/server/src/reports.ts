@@ -13,8 +13,10 @@ import {
   type CategoryKey,
   type VarianceGroupKey,
 } from '../../shared/categories.ts';
+import { buildBudgetModel, combine } from '../../shared/budget.ts';
 import type {
   ActualWeekSummary,
+  BudgetReport,
   ByCategory,
   CompareReport,
   CompareSide,
@@ -394,5 +396,20 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
     return { from: from.key, to: to.key, groupBy, rows, totals };
   }
 
-  return { summary, top, compareMonths, compareWeeks, periodSide, lineItems, residentBookings, variance };
+  /**
+   * The budget model: each organisation's average planned week and the same week moved by its saved percentage,
+   * and the organisations added together. A week counts only if something is planned in it. `override` models
+   * another percentage for every organisation without saving it.
+   */
+  function budget(from: Month, to: Month, override?: number): BudgetReport {
+    const planned = repo.weekSummaries(from.ym, to.ym).filter((w) => w.total > 0);
+    const saved = repo.budgetPercents();
+    const orgs = scope.map((o) => {
+      const totals = rollUp(planned.filter((w) => w.orgId === o.id));
+      return buildBudgetModel(o, totals.byCategory, totals.weeks, override ?? saved.get(o.id) ?? 0);
+    });
+    return combine(from.key, to.key, orgs);
+  }
+
+  return { summary, top, compareMonths, compareWeeks, periodSide, lineItems, residentBookings, variance, budget };
 }

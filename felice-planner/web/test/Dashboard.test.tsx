@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { SummaryReport, TopEntry } from '../../shared/types.ts';
 import { DashboardPage, TopTable } from '../src/pages/Dashboard.tsx';
 import { MasterDashboardPage } from '../src/pages/MasterDashboard.tsx';
-import { cats, orgTotals, summaryReport, summaryRow, planActual, varianceReport, varianceRow, varianceTotals } from './fixtures.ts';
+import { budgetModel, budgetReport, cats, orgTotals, summaryReport, summaryRow, planActual, varianceReport, varianceRow, varianceTotals } from './fixtures.ts';
 import { cells, deferred, parts, fail, freezeToday, mockApi, renderOrgPage, renderPage, txt, zar, zar0, felice, alur } from './helpers.tsx';
 
+/** The row of the per-organisation table (six cells), not the one in the budget model card. */
+const orgRow = (name: string) => screen.getAllByRole('row', { name: new RegExp(`^${name}`) }).find((r) => cells(r).length === 6)!;
 const series = (testId: string) => JSON.parse(screen.getByTestId(testId).getAttribute('data-chart')!) as Record<string, unknown>[];
 
 /** Three months: April busy, May quiet, June with nothing planned. */
@@ -46,11 +48,12 @@ describe('DashboardPage', () => {
       'GET /orgs/felice/reports/summary': (c: { query: Record<string, string> }) => (c.query.groupBy === 'week' ? weeksReport() : monthsReport()),
       'GET /orgs/felice/reports/top': (c: { query: Record<string, string> }) => (c.query.category === 'headline' ? acts : []),
       'GET /orgs/felice/reports/variance': noActuals,
+      'GET /orgs/felice/budget': budgetReport(),
       ...overrides,
     };
   }
 
-  it('asks for the last twelve months in five requests', async () => {
+  it('asks for the last twelve months in six requests', async () => {
     freezeToday('2026-06-15T10:00:00');
     const mock = mockApi(routes());
     renderOrgPage(<DashboardPage />);
@@ -58,6 +61,7 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('status').textContent).toBe('Loading…');
     await screen.findByText('Total spend');
     expect(mock.calls.map((c) => `${c.path} ${c.query.groupBy ?? c.query.category}`).sort()).toEqual([
+      '/orgs/felice/budget undefined',
       '/orgs/felice/reports/summary month',
       '/orgs/felice/reports/summary week',
       '/orgs/felice/reports/top headline',
@@ -188,6 +192,7 @@ describe('MasterDashboardPage', () => {
       'GET /master/summary': (c: { query: Record<string, string> }) => (c.query.groupBy === 'week' ? weeksReport() : monthsReport()),
       'GET /master/top': (c: { query: Record<string, string> }) => (c.query.category === 'hosts' ? acts : []),
       'GET /master/variance': noActuals,
+      'GET /master/budget': budgetReport([budgetModel(), budgetModel('alur', 'Alur', { standard: 2000 }, 2)]),
       ...overrides,
     };
   }
@@ -200,6 +205,7 @@ describe('MasterDashboardPage', () => {
     expect(screen.getAllByRole('img', { name: /logo$/ })).toHaveLength(2);
     await screen.findByText('Combined spend');
     expect(mock.calls.map((c) => `${c.path} ${c.query.groupBy ?? c.query.category}`).sort()).toEqual([
+      '/master/budget undefined',
       '/master/summary month',
       '/master/summary week',
       '/master/top headline',
@@ -239,7 +245,7 @@ describe('MasterDashboardPage', () => {
     renderPage(<MasterDashboardPage />);
     await screen.findByText('Combined spend');
     expect(parts(screen.getByText('Alur', { selector: '.kpi-label' }).parentElement)).toEqual(['Alur', zar0(0), '0.0% of combined · 0 weeks']);
-    const row = screen.getByRole('row', { name: /^Alur/ });
+    const row = orgRow('Alur');
     expect(cells(row)).toEqual(['Alur', '0', zar(0), '–', '0.0%', '–']);
   });
 
@@ -249,7 +255,7 @@ describe('MasterDashboardPage', () => {
     mockApi(routes({ 'GET /master/summary': (c: { query: Record<string, string> }) => (c.query.groupBy === 'week' ? weeksReport() : months) }));
     renderPage(<MasterDashboardPage />);
     await screen.findByText('Combined spend');
-    expect(cells(screen.getByRole('row', { name: /^Alur/ }))).toEqual(['Alur', '1', zar(0), zar(0), '0.0%', '–']);
+    expect(cells(orgRow('Alur'))).toEqual(['Alur', '1', zar(0), zar(0), '0.0%', '–']);
   });
 
   it('copes with weeks that were planned at no cost', async () => {
@@ -261,7 +267,7 @@ describe('MasterDashboardPage', () => {
     renderPage(<MasterDashboardPage />);
     await screen.findByText('Combined spend');
     expect(txt(screen.getByText('Felice', { selector: '.kpi-label' }).parentElement)).toContain('0.0% of combined · 1 weeks');
-    expect(cells(screen.getByRole('row', { name: /^Felice/ })).slice(3)).toEqual([zar(0), '–', '–']);
+    expect(cells(orgRow('Felice')).slice(3)).toEqual([zar(0), '–', '–']);
   });
 
   it('names the largest cost in the combined row even when it is not the first category', async () => {

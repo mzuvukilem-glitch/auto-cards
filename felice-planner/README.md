@@ -19,6 +19,7 @@ A web app for planning and reporting the weekly event costs of two sister compan
 | **Report** | Month-by-month or week-by-week breakdowns, top spend by name, export to Excel. |
 | **Compare** | Month vs month, week vs week, and (master view) Felice vs Alur. |
 | **Plan vs actual** | Import each week's actual spend from the expense workbook (one tab is one week, section totals only) and see planned against actual, per company and combined, on a report and on the dashboards. |
+| **Budget model** | The average planned week and the same week moved up or down by a percentage: overall cost for the week and its breakdown by category. Saved per company, shown on the dashboards, combined in the master view, and downloadable as an Excel report. |
 | **Combine** | A master dashboard and combined reports across both companies, with each company's share. |
 | **Import / export** | Load the original planner workbook or an earlier export, with a preview and warnings; download reports as Excel. **Every import has a downloadable template with examples** (planned weeks, original planner layout, resident DJs as Excel or CSV, rider prices, actual expenditure). |
 | **Rider calculator** | Keep a rider price list (cost incl VAT, import it from the Rider Calc workbook), then work out the total rider cost of each headline act and host from the items asked for. The total becomes that booking's rider cost. |

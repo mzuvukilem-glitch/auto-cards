@@ -1,3 +1,4 @@
+import { MAX_BUDGET_PERCENT, MIN_BUDGET_PERCENT, parsePercent } from '../../shared/budget.ts';
 import { isCategory, parseMonthKey, type CategoryKey } from '../../shared/categories.ts';
 
 export class HttpError extends Error {
@@ -62,4 +63,11 @@ export function period(fromValue: unknown, toValue: unknown) {
   const span = (to.year - from.year) * 12 + (to.month - from.month) + 1;
   if (span > 60) throw bad('period can be at most 60 months');
   return { from, to };
+}
+
+/** A budget adjustment in percent, from -100 (nothing) to 1000, with at most two decimals kept. */
+export function percent(value: unknown, name = 'percent'): number {
+  const n = parsePercent(value);
+  if (n === null) throw bad(`${name} must be a number between ${MIN_BUDGET_PERCENT} and ${MAX_BUDGET_PERCENT}`);
+  return n;
 }
