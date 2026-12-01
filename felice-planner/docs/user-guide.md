@@ -97,7 +97,9 @@ Each week lists its resident DJs one by one, each with a **Rate**. **The Residen
 
 **If the week already has a lump-sum "Resident DJs" amount.** Older weeks have one line for all the DJs together. As soon as you add individual DJs, that line **stops counting**, so the cost is never counted twice. It stays in a box called *Lump-sum Resident DJs line*, struck through and marked *Not counted*, so you can see it. Remove it when you no longer need it. If you remove all the individual DJs, the lump sum counts again.
 
-**Pay the DJs in batches.** Under the DJs, the **Payment schedule** lists the week's DJs by name in **batches of 5**, with a total for each batch and a grand total to pay. Press **Download .xlsx** for a file you can send on: one block per batch, with the totals and an empty **Paid** column to tick off. The schedule is built from the week as it is now, so it always matches. It covers the DJ rates only; riders are separate lines.
+**Importing DJs into a week takes the lump-sum line out of that week.** The recurring Resident DJs cost is copied into each new week as a lump-sum line. When you import the week's DJs from a file, that line is **removed from that week**, so only the DJs make up the Resident DJs cost. The preview tells you the amount that will go. The recurring list itself is not changed, and neither are other weeks. DJs are listed (and paid) in the order of the file.
+
+**Pay the DJs in batches.** Under the DJs, the **Payment schedule** lists the week's DJs in the same order as the DJ list in **batches of 5**, with a total for each batch and a grand total to pay. Press **Download .xlsx** for a file you can send on: one block per batch, with the totals and an empty **Paid** column to tick off. The schedule is built from the week as it is now, so it always matches. It covers the DJ rates only; riders are separate lines.
 
 **Standing DJs.** DJs you book most weeks can also go on the [Recurring costs](#4-recurring-costs) page. They are added to each new week as that week's own DJs, which you can then remove, add to or re-rate for that week without changing the standing list.
 

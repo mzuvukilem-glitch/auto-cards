@@ -20,6 +20,8 @@ function importResult(rows: DjImportRow[], extra: Partial<DjImportResult> = {}):
     updated: rows.filter((r) => r.status === 'update').length,
     unchanged: rows.filter((r) => r.status === 'unchanged').length,
     total: rows.reduce((s, r) => s + r.rate, 0),
+    lumpSum: { count: 0, total: 0 },
+    reordered: false,
     warnings: [],
     ...extra,
   };
@@ -66,10 +68,10 @@ function Section({
 }
 
 describe('ResidentDjSection', () => {
-  it('lists the DJs by name, ignoring case, with their rates', () => {
+  it('lists the DJs in the order they come in (the order of the import file), with their rates', () => {
     render(<Section initial={[dj(1, 'zed', 900), dj(2, 'Alpha', 700), dj(3, 'bravo', 800)]} />);
     const names = screen.getAllByLabelText('Name').map((i) => (i as HTMLInputElement).value);
-    expect(names).toEqual(['Alpha', 'bravo', 'zed']);
+    expect(names).toEqual(['zed', 'Alpha', 'bravo']);
     expect(screen.getByRole('columnheader', { name: 'Rate (R)' })).toBeTruthy();
     expect(screen.getByText(/Add each DJ with their rate/)).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Lump-sum Resident DJs line' })).toBeNull();
@@ -230,6 +232,40 @@ describe('importing DJs from a file', () => {
     const button = (await within(card()).findByRole('button', { name: 'Nothing to import' })) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(within(card()).queryByText(/to check/)).toBeNull();
+  });
+
+  it('warns that the lump-sum line will be removed from the week, and says so once it has been', async () => {
+    const user = userEvent.setup();
+    const rows = [row('Neo', 650, 'new')];
+    const importList = vi.fn(async (_f: File, dryRun: boolean) => importResult(rows, { applied: !dryRun, lumpSum: { count: 1, total: 12000 } }));
+    render(<Section initial={[]} importList={importList} />);
+    await user.upload(fileInput(), xlsx());
+    await user.click(previewButton());
+    const warning = await within(card()).findByText(/will be removed, so it no longer counts/);
+    expect(txt(warning)).toBe(`This week's lump-sum Resident DJs line of ${zar(12000)} will be removed, so it no longer counts towards the Resident DJs cost.`);
+    await user.click(within(card()).getByRole('button', { name: 'Import 1 DJ' }));
+    await waitFor(() => expect(txt(within(card()).getByRole('status'))).toBe(`Imported. 1 added, 0 updated, 0 unchanged. The lump-sum Resident DJs line of ${zar(12000)} was removed from this week.`));
+  });
+
+  it('can still be applied when only the order or the lump-sum line changes', async () => {
+    const user = userEvent.setup();
+    const importList = vi.fn(async (_f: File, dryRun: boolean) => importResult([row('Zed', 900, 'unchanged', 900)], { applied: !dryRun, reordered: true }));
+    render(<Section initial={[]} importList={importList} />);
+    await user.upload(fileInput(), xlsx());
+    await user.click(previewButton());
+    const button = (await within(card()).findByRole('button', { name: "Apply the file's order" })) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    await user.click(button);
+    await waitFor(() => expect(importList).toHaveBeenLastCalledWith(expect.anything(), false));
+  });
+
+  it('applies when only the lump-sum line would go', async () => {
+    const user = userEvent.setup();
+    const importList = vi.fn(async () => importResult([row('Zed', 900, 'unchanged', 900)], { lumpSum: { count: 1, total: 500 } }));
+    render(<Section initial={[]} importList={importList} />);
+    await user.upload(fileInput(), xlsx());
+    await user.click(previewButton());
+    expect(((await within(card()).findByRole('button', { name: "Apply the file's order" })) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('imports for real after the preview, reports the result and resets the file', async () => {

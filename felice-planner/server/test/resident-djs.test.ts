@@ -185,6 +185,91 @@ describe('bulk import of resident DJs', () => {
     assert.equal(felice.repo.getWeek(w.id).items.length, 3);
   });
 
+  test('keeps the order of the file, in the DJ list and in the payment schedule', async () => {
+    const { felice, week } = setup();
+    const w = week(felice, 11, 1);
+    felice.repo.addResidentDj(w.id, dj('Zed', 100)); // already there, and not in the file
+    felice.repo.addResidentDj(w.id, dj('DJ B', 200)); // already there, and in the file
+    const file = await sheet([['Name', 'Rate'], ['DJ C', 300], ['DJ B', 200], ['DJ A', 100], ['Mia', 400]]);
+    const parsed = await parseResidentDjs(file);
+    assert.deepEqual(parsed.djs.map((d) => d.name), ['DJ C', 'DJ B', 'DJ A', 'Mia'], 'the file is read top to bottom');
+    assert.deepEqual(felice.repo.previewResidentDjs(w.id, parsed.djs).rows.map((r) => r.name), ['DJ C', 'DJ B', 'DJ A', 'Mia']);
+    felice.repo.importResidentDjs(w.id, parsed.djs);
+    const listed = () => felice.repo.getWeek(w.id).items.filter((i) => i.isDj).map((i) => i.name);
+    // The file's DJs come in the file's order, including one that was already in the week; the others follow.
+    assert.deepEqual(listed(), ['DJ C', 'DJ B', 'DJ A', 'Mia', 'Zed']);
+    const schedule = felice.repo.paymentSchedule(w.id);
+    assert.deepEqual(schedule.batches[0]!.payments.map((p) => [p.no, p.name]), [[1, 'DJ C'], [2, 'DJ B'], [3, 'DJ A'], [4, 'Mia'], [5, 'Zed']]);
+
+    // A second file with the same DJs and rates in another order puts them in that order.
+    const reversed = await parseResidentDjs(await sheet([['Name', 'Rate'], ['Mia', 400], ['DJ A', 100], ['DJ B', 200], ['DJ C', 300]]));
+    const again = felice.repo.importResidentDjs(w.id, reversed.djs);
+    assert.deepEqual([again.added, again.updated, again.unchanged], [0, 0, 4]);
+    assert.deepEqual(listed(), ['Mia', 'DJ A', 'DJ B', 'DJ C', 'Zed']);
+    assert.deepEqual(felice.repo.paymentSchedule(w.id).batches.flatMap((b) => b.payments.map((p) => p.name)), ['Mia', 'DJ A', 'DJ B', 'DJ C', 'Zed']);
+
+    // A DJ added by hand after that goes to the end.
+    felice.repo.addResidentDj(w.id, dj('Abe', 50));
+    assert.deepEqual(listed().at(-1), 'Abe');
+  });
+  test('takes the recurring Resident DJs cost out of the week, so only the DJs make up the cost', async () => {
+    const { felice, week, residentCost } = setup();
+    // The standing Resident DJs cost, which every new week starts with.
+    felice.repo.addRecurring({ category: 'resident', name: 'Resident DJs', amountCents: cents(12000), notes: '' });
+    const w = felice.repo.createWeek({ year: 2026, month: 11, weekNo: 1, notes: '' }, true);
+    const other = week(felice, 11, 2); // another week, not being worked on
+    felice.repo.addItem(other.id, { category: 'resident', name: 'Resident DJs', amountCents: cents(5000), notes: '' });
+    felice.repo.addItem(w.id, { category: 'standard', name: 'MC', amountCents: cents(100), notes: '' });
+    assert.equal(felice.repo.getWeek(w.id).items.filter((i) => i.category === 'resident').length, 1);
+    assert.equal(residentCost(felice), 12000 + 5000);
+
+    const parsed = await parseResidentDjs(await sheet([['Name', 'Rate'], ['DJ A', 3000], ['DJ B', 4000]]));
+    const preview = felice.repo.previewResidentDjs(w.id, parsed.djs);
+    assert.deepEqual(preview.lumpSum, { count: 1, total: 12000 }, 'the preview says what would go');
+    assert.equal(felice.repo.getWeek(w.id).items.filter((i) => i.category === 'resident').length, 1, 'and changes nothing');
+
+    const done = felice.repo.importResidentDjs(w.id, parsed.djs);
+    assert.deepEqual(done.lumpSum, { count: 1, total: 12000 });
+    const items = felice.repo.getWeek(w.id).items;
+    assert.deepEqual(items.filter((i) => i.category === 'resident').map((i) => [i.name, i.isDj, i.amount]), [['DJ A', true, 3000], ['DJ B', true, 4000]], 'the lump-sum line is gone');
+    assert.equal(items.find((i) => i.name === 'MC')!.amount, 100, 'nothing else is touched');
+    assert.equal(felice.repo.getWeek(other.id).items.length, 1, 'another week keeps its own line');
+    assert.equal(felice.repo.weekSummaries(202611, 202611).find((x) => x.id === w.id)!.byCategory.resident, 7000, 'the Resident DJs cost is the DJs alone');
+    assert.deepEqual(felice.repo.recurringItems().map((r) => [r.name, r.amount]), [['Resident DJs', 12000]], 'the recurring list itself is untouched');
+
+    // Importing again has no line left to take out, and a lump-sum line typed in later is taken out too.
+    assert.deepEqual(felice.repo.importResidentDjs(w.id, parsed.djs).lumpSum, { count: 0, total: 0 });
+    felice.repo.addItem(w.id, { category: 'resident', name: 'Typed in', amountCents: cents(250), notes: '' });
+    felice.repo.addItem(w.id, { category: 'resident', name: 'Typed again', amountCents: cents(50), notes: '' });
+    assert.deepEqual(felice.repo.importResidentDjs(w.id, parsed.djs).lumpSum, { count: 2, total: 300 });
+    assert.equal(felice.repo.getWeek(w.id).items.filter((i) => i.category === 'resident').length, 2);
+  });
+
+  test('importing into the recurring list leaves the recurring Resident DJs cost alone', async () => {
+    const { felice } = setup();
+    felice.repo.addRecurring({ category: 'resident', name: 'Resident DJs', amountCents: cents(12000), notes: '' });
+    const parsed = await parseResidentDjs(await sheet([['Name', 'Rate'], ['DJ A', 3000]]));
+    assert.deepEqual(felice.repo.previewRecurringDjs(parsed.djs).lumpSum, { count: 0, total: 0 });
+    assert.deepEqual(felice.repo.importRecurringDjs(parsed.djs).lumpSum, { count: 0, total: 0 });
+    assert.deepEqual(felice.repo.recurringItems().map((r) => [r.name, r.isDj]), [['Resident DJs', false], ['DJ A', true]]);
+  });
+
+  test('says when a file would put the DJs in a different order, even if no rate changes', async () => {
+    const { felice, week } = setup();
+    const w = week(felice, 11, 1);
+    const inOrder = await parseResidentDjs(await sheet([['Name', 'Rate'], ['DJ A', 100], ['DJ B', 200], ['DJ C', 300]]));
+    assert.equal(felice.repo.previewResidentDjs(w.id, inOrder.djs).reordered, false, 'nothing listed yet');
+    felice.repo.importResidentDjs(w.id, inOrder.djs);
+    assert.equal(felice.repo.previewResidentDjs(w.id, inOrder.djs).reordered, false, 'the same order');
+    const reversed = await parseResidentDjs(await sheet([['Name', 'Rate'], ['DJ C', 300], ['DJ B', 200], ['DJ A', 100]]));
+    const preview = felice.repo.previewResidentDjs(w.id, reversed.djs);
+    assert.deepEqual([preview.reordered, preview.unchanged], [true, 3]);
+    assert.equal(felice.repo.importResidentDjs(w.id, reversed.djs).reordered, true);
+    assert.equal(felice.repo.previewResidentDjs(w.id, reversed.djs).reordered, false, 'now in that order');
+    const fewer = await parseResidentDjs(await sheet([['Name', 'Rate'], ['DJ B', 200]]));
+    assert.equal(felice.repo.previewResidentDjs(w.id, fewer.djs).reordered, true, 'a DJ in the file moves ahead of those that are not');
+    assert.equal(felice.repo.previewRecurringDjs(inOrder.djs).reordered, false);
+  });
   test('reads a CSV saved by South African Excel (semicolons, decimal commas, byte-order mark)', async () => {
     const csv = '\uFEFFDJ;Fee;Reference\r\nDJ A;1500,50;ref 1\r\nDJ B;"2 000";\r\nDJ C;1,500.25;\r\n';
     const parsed = await parseResidentDjs(Buffer.from(csv, 'utf8'));
@@ -204,6 +289,16 @@ describe('bulk import of resident DJs', () => {
     await assert.rejects(parseResidentDjs(Buffer.from([0x50, 0x4b, 0x00, 0x01])), (e) => e instanceof ImportError);
   });
 
+  test('keeps the order of the file in the recurring list, and new weeks start with the DJs in that order', async () => {
+    const { felice } = setup();
+    felice.repo.addRecurringDj(dj('Zed', 100));
+    const parsed = await parseResidentDjs(await sheet([['Name', 'Rate'], ['DJ C', 300], ['DJ A', 100], ['DJ B', 200]]));
+    felice.repo.importRecurringDjs(parsed.djs);
+    assert.deepEqual(felice.repo.recurringItems().map((r) => r.name), ['DJ C', 'DJ A', 'DJ B', 'Zed']);
+    const w = felice.repo.createWeek({ year: 2026, month: 11, weekNo: 1, notes: '' }, true);
+    assert.deepEqual(felice.repo.getWeek(w.id).items.filter((i) => i.isDj).map((i) => i.name), ['DJ C', 'DJ A', 'DJ B', 'Zed']);
+    assert.deepEqual(felice.repo.paymentSchedule(w.id).batches[0]!.payments.map((p) => p.name), ['DJ C', 'DJ A', 'DJ B', 'Zed']);
+  });
   test('imports into the recurring list too', async () => {
     const { felice } = setup();
     const parsed = await parseResidentDjs(await sheet([['Name', 'Rate'], ['DJ A', 3000], ['DJ B', 4000]]));
@@ -216,10 +311,10 @@ describe('bulk import of resident DJs', () => {
 });
 
 describe('bulk payment schedule', () => {
-  test('DJs are listed by name and paid in batches of 5, and every total adds up', async () => {
+  test('DJs are listed in the order they were added and paid in batches of 5, and every total adds up', async () => {
     const { felice, week, residentCost } = setup();
     const w = week(felice, 11, 1);
-    // Added out of order, with an odd amount, to check the ordering and that the cents add up.
+    // Added out of alphabetical order, with an odd amount, to check the order is kept and that the cents add up.
     const names = ['DJ 09', 'dj 02', 'DJ 11', 'DJ 01', 'DJ 12', 'DJ 05', 'DJ 03', 'DJ 10', 'DJ 04', 'DJ 08', 'DJ 07', 'DJ 06'];
     names.forEach((n, i) => felice.repo.addResidentDj(w.id, dj(n, 1000 + i * 100 + 0.35)));
 
@@ -228,7 +323,7 @@ describe('bulk payment schedule', () => {
     assert.deepEqual(s.batches.map((b) => b.payments.length), [5, 5, 2]);
     assert.deepEqual(
       s.batches.flatMap((b) => b.payments.map((p) => p.name.toLowerCase())),
-      names.map((n) => n.toLowerCase()).sort(),
+      names.map((n) => n.toLowerCase()),
     );
     assert.deepEqual(s.batches.flatMap((b) => b.payments.map((p) => p.no)), Array.from({ length: 12 }, (_, i) => i + 1));
     assert.equal(s.count, 12);

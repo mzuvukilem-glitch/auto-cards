@@ -138,6 +138,13 @@ interface DjTarget {
   find(name: string): Row | undefined;
   insert(dj: NewDj): void;
   update(id: number, rateCents: number, notes: string): void;
+  /** Puts these DJs first, in this order, and keeps any other DJs after them in the order they were in. */
+  reorder(firstIds: number[]): void;
+  /** The lump-sum Resident DJs lines (not individual DJs) that an import takes out. Only a week has any to take out. */
+  lumpSums(): number[];
+  removeLumpSums(): void;
+  /** The ids of the DJs, in the order they are listed. */
+  ids(): number[];
 }
 
 export type Repo = ReturnType<typeof createRepo>;
@@ -195,7 +202,13 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     ),
     updateItem: db.prepare('UPDATE items SET category = ?, name = ?, amount_cents = ?, rider_cents = ?, notes = ? WHERE id = ?'),
     djInWeek: db.prepare('SELECT * FROM items WHERE week_id = ? AND dj = 1 AND lower(trim(name)) = lower(trim(?))'),
-    djsInWeek: db.prepare('SELECT * FROM items WHERE week_id = ? AND dj = 1 ORDER BY lower(trim(name)), id'),
+    // The DJs of a week in the order they were added or imported, which is the order of the file they came from.
+    djsInWeek: db.prepare('SELECT * FROM items WHERE week_id = ? AND dj = 1 ORDER BY sort, id'),
+    lumpsInWeek: db.prepare("SELECT amount_cents FROM items WHERE week_id = ? AND category = 'resident' AND dj = 0"),
+    deleteLumpsInWeek: db.prepare("DELETE FROM items WHERE week_id = ? AND category = 'resident' AND dj = 0"),
+    setItemSort: db.prepare('UPDATE items SET sort = ? WHERE id = ?'),
+    djsInRecurring: db.prepare('SELECT * FROM recurring_items WHERE org_id = ? AND dj = 1 ORDER BY sort, id'),
+    setRecurringSort: db.prepare('UPDATE recurring_items SET sort = ? WHERE id = ?'),
     updateDj: db.prepare('UPDATE items SET amount_cents = ?, notes = ? WHERE id = ?'),
     djInRecurring: db.prepare('SELECT * FROM recurring_items WHERE org_id = ? AND dj = 1 AND lower(trim(name)) = lower(trim(?))'),
     updateRecurringDj: db.prepare('UPDATE recurring_items SET amount_cents = ?, notes = ? WHERE id = ?'),
@@ -341,6 +354,13 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     insert: (dj) =>
       void insertItem(weekId, { category: 'resident', name: dj.name, amountCents: dj.rateCents, notes: dj.notes, dj: true }),
     update: (id, rateCents, notes) => void q.updateDj.run(rateCents, notes, id),
+    reorder: (firstIds) => {
+      const rest = (q.djsInWeek.all(weekId) as Row[]).map((r) => Number(r.id)).filter((id) => !firstIds.includes(id));
+      [...firstIds, ...rest].forEach((id, i) => q.setItemSort.run(i + 1, id));
+    },
+    ids: () => (q.djsInWeek.all(weekId) as Row[]).map((r) => Number(r.id)),
+    lumpSums: () => (q.lumpsInWeek.all(weekId) as Row[]).map((r) => Number(r.amount_cents)),
+    removeLumpSums: () => void q.deleteLumpsInWeek.run(weekId),
   });
 
   const recurringDjTarget = (orgId: number): DjTarget => ({
@@ -350,6 +370,14 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
       q.insertRecurring.run(orgId, 'resident', dj.name, dj.rateCents, 0, dj.notes, sort, 1);
     },
     update: (id, rateCents, notes) => void q.updateRecurringDj.run(rateCents, notes, id),
+    reorder: (firstIds) => {
+      const rest = (q.djsInRecurring.all(orgId) as Row[]).map((r) => Number(r.id)).filter((id) => !firstIds.includes(id));
+      [...firstIds, ...rest].forEach((id, i) => q.setRecurringSort.run(i + 1, id));
+    },
+    ids: () => (q.djsInRecurring.all(orgId) as Row[]).map((r) => Number(r.id)),
+    // The recurring list is where the Resident DJs cost is kept, so importing DJs into it takes nothing out of it.
+    lumpSums: () => [],
+    removeLumpSums: () => undefined,
   });
 
   /** What importing `djs` would do: add the new ones, update the rate of the ones already there. */
@@ -369,7 +397,17 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     });
   }
 
+  /** Whether the file would put DJs that are already listed in a different order. A DJ that is new does not count. */
+  function reorders(target: DjTarget, djs: NewDj[]): boolean {
+    const now = target.ids();
+    const file = djs.map((dj) => target.find(dj.name)).filter((r): r is Row => r !== undefined).map((r) => Number(r.id));
+    const next = [...file, ...now.filter((id) => !file.includes(id))];
+    return next.some((id, i) => id !== now[i]);
+  }
+
   function applyDjs(target: DjTarget, djs: NewDj[]): DjImportResult {
+    let lumps: number[] = [];
+    const reordered = reorders(target, djs);
     const rows = transaction(db, () => {
       const plan = planDjs(target, djs);
       djs.forEach((dj, i) => {
@@ -380,12 +418,18 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
           target.update(Number(existing.id), dj.rateCents, dj.notes === '' ? String(existing.notes ?? '') : dj.notes);
         }
       });
+      // The DJs end up in the order of the file, ahead of any DJs that were already there but are not in it.
+      target.reorder(djs.map((dj) => Number(target.find(dj.name)!.id)));
+      // The DJs now make up the Resident DJs cost, so a lump-sum line (such as the recurring Resident DJs cost that
+      // came into the week) is taken out of the week and cannot be counted next to them.
+      lumps = target.lumpSums();
+      target.removeLumpSums();
       return plan;
     });
-    return summariseDjs(rows, djs, true);
+    return summariseDjs(rows, djs, true, lumps, reordered);
   }
 
-  function summariseDjs(rows: DjImportRow[], djs: NewDj[], applied: boolean): DjImportResult {
+  function summariseDjs(rows: DjImportRow[], djs: NewDj[], applied: boolean, lumps: number[], reordered: boolean): DjImportResult {
     return {
       applied,
       rows,
@@ -393,6 +437,8 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
       updated: rows.filter((r) => r.status === 'update').length,
       unchanged: rows.filter((r) => r.status === 'unchanged').length,
       total: djs.reduce((s, d) => s + d.rateCents, 0) / 100,
+      lumpSum: { count: lumps.length, total: lumps.reduce((s, c) => s + c, 0) / 100 },
+      reordered,
       warnings: [],
     };
   }
@@ -676,10 +722,14 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     previewResidentDjs(weekId: number, djs: NewDj[]): DjImportResult {
       writeOrg();
       requireWeek(weekId);
-      return summariseDjs(planDjs(weekDjTarget(weekId), djs), djs, false);
+      const target = weekDjTarget(weekId);
+      return summariseDjs(planDjs(target, djs), djs, false, target.lumpSums(), reorders(target, djs));
     },
 
-    /** Adds the DJs that are new and updates the rate of the ones already in the week. All or nothing. */
+    /**
+     * Adds the DJs that are new and updates the rate of the ones already in the week, in the order of the file, and
+     * takes the lump-sum Resident DJs line(s) out of the week. All or nothing.
+     */
     importResidentDjs(weekId: number, djs: NewDj[]): DjImportResult {
       writeOrg();
       requireWeek(weekId);
@@ -696,7 +746,8 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     },
 
     previewRecurringDjs(djs: NewDj[]): DjImportResult {
-      return summariseDjs(planDjs(recurringDjTarget(writeOrg()), djs), djs, false);
+      const target = recurringDjTarget(writeOrg());
+      return summariseDjs(planDjs(target, djs), djs, false, target.lumpSums(), reorders(target, djs));
     },
 
     importRecurringDjs(djs: NewDj[]): DjImportResult {
@@ -704,7 +755,7 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     },
 
     /**
-     * The week's resident DJs, in name order, grouped into batches for a bulk payment.
+     * The week's resident DJs, in the order they were added or imported, grouped into batches for a bulk payment.
      * Only the DJ rates are paid here: rider costs are separate lines and are not part of it.
      */
     paymentSchedule(weekId: number): PaymentSchedule {

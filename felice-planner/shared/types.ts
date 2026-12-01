@@ -176,6 +176,12 @@ export interface RiderPriceImportResult {
   warnings: string[];
 }
 
+/** The lump-sum Resident DJs lines (such as the recurring Resident DJs cost) that a DJ import takes out of a week. */
+export interface DjLumpSumRemoval {
+  count: number;
+  /** What they added up to, which no longer counts towards the Resident DJs cost. */
+  total: number;
+}
 export interface DjImportResult {
   applied: boolean;
   rows: DjImportRow[];
@@ -184,6 +190,10 @@ export interface DjImportResult {
   unchanged: number;
   /** The rates in the file added up. */
   total: number;
+  /** Lump-sum Resident DJs lines taken out of the week (in a preview, those that would be). Always none for the recurring list. */
+  lumpSum: DjLumpSumRemoval;
+  /** True if importing changes the order of the DJs that are already listed, even when no rate changes. */
+  reordered: boolean;
   warnings: string[];
 }
 

@@ -34,7 +34,8 @@ export function ResidentDjSection<T extends LineItem>({
   /** Extra cards shown under the DJ list, such as the payment schedule. */
   extra?: ReactNode;
 }) {
-  const djs = useMemo(() => items.filter((i) => i.isDj).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })), [items]);
+  // In the order they were added or imported, so a list imported from a file reads the way the file does.
+  const djs = useMemo(() => items.filter((i) => i.isDj), [items]);
   const lumps = items.filter((i) => !i.isDj);
 
   return (
@@ -158,12 +159,16 @@ function DjImport({ importList, onImported }: { importList: (file: File, dryRun:
   };
 
   const changes = preview ? preview.added + preview.updated : 0;
+  // Even with no new DJ and no new rate, an import can still put the DJs in the file's order or take out the lump-sum line.
+  const tidies = preview !== null && (preview.reordered || preview.lumpSum.count > 0);
 
   return (
     <Card title="Import resident DJs from a file">
       <p className="muted">
         Upload an Excel (.xlsx) or CSV file with a <strong>Name</strong> column and a <strong>Rate</strong> column. A <strong>Notes</strong> column is
-        optional. DJs already listed get the new rate; new DJs are added; nobody is removed.
+        optional. DJs already listed get the new rate; new DJs are added; nobody is removed. The DJs are listed in the order of the file. When you
+        import into a week, its lump-sum Resident DJs line (such as the recurring Resident DJs cost) is taken out of that week, so only the DJs make up
+        the cost.
       </p>
       <p className="muted">
         Template with examples: <TemplateLink id="resident-djs">Excel</TemplateLink> or <TemplateLink id="resident-djs-csv">CSV</TemplateLink>.
@@ -192,6 +197,7 @@ function DjImport({ importList, onImported }: { importList: (file: File, dryRun:
       {done && (
         <p role="status">
           <strong>Imported.</strong> {done.added} added, {done.updated} updated, {done.unchanged} unchanged.
+          {done.lumpSum.count > 0 && <> The lump-sum Resident DJs line of {money(done.lumpSum.total)} was removed from this week.</>}
         </p>
       )}
 
@@ -201,6 +207,12 @@ function DjImport({ importList, onImported }: { importList: (file: File, dryRun:
             Found <strong>{preview.rows.length} DJs</strong> with rates adding up to <strong>{money(preview.total)}</strong>: {preview.added} new,{' '}
             {preview.updated} to update, {preview.unchanged} unchanged.
           </p>
+          {preview.lumpSum.count > 0 && (
+            <p className="error">
+              This week's lump-sum Resident DJs line of <strong>{money(preview.lumpSum.total)}</strong> will be removed, so it no longer counts towards the
+              Resident DJs cost.
+            </p>
+          )}
           <div className="table-scroll">
             <table>
               <thead>
@@ -239,8 +251,8 @@ function DjImport({ importList, onImported }: { importList: (file: File, dryRun:
               </ul>
             </details>
           )}
-          <button type="button" className="primary" disabled={busy || changes === 0} onClick={() => void run(false)}>
-            {changes === 0 ? 'Nothing to import' : `Import ${changes} DJ${changes === 1 ? '' : 's'}`}
+          <button type="button" className="primary" disabled={busy || (changes === 0 && !tidies)} onClick={() => void run(false)}>
+            {changes > 0 ? `Import ${changes} DJ${changes === 1 ? '' : 's'}` : tidies ? "Apply the file's order" : 'Nothing to import'}
           </button>
         </div>
       )}
@@ -273,7 +285,7 @@ export function PaymentSchedulePanel({
       }
     >
       <p className="muted">
-        The week's resident DJs by name, in batches of {PAYMENT_BATCH_SIZE}, for a bulk payment. Only the DJ rates are included.
+        The week's resident DJs in the order they were added or imported, in batches of {PAYMENT_BATCH_SIZE}, for a bulk payment. Only the DJ rates are included.
       </p>
       <ErrorBanner message={error} />
       {loading && !data && <Loading />}

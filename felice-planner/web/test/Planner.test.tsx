@@ -286,7 +286,7 @@ describe('the week editor', () => {
   });
 
   it('imports resident DJs from a file and then loads the week and list again', async () => {
-    const importResult = { applied: false, rows: [{ name: 'Neo', rate: 650, notes: '', status: 'new', currentRate: null }], added: 1, updated: 0, unchanged: 0, total: 650, warnings: [] };
+    const importResult = { applied: false, rows: [{ name: 'Neo', rate: 650, notes: '', status: 'new', currentRate: null }], added: 1, updated: 0, unchanged: 0, total: 650, lumpSum: { count: 0, total: 0 }, reordered: false, warnings: [] };
     const mock = install(detail([], { notes: 'Before import' }), {
       'POST /orgs/felice/weeks/5/resident-djs/import': (c: { query: Record<string, string> }) => ({ ...importResult, applied: c.query.dryRun === '0' }),
     });

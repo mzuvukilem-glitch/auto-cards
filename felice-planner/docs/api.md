@@ -202,7 +202,7 @@ A DJ can be in a week once, whatever the capitalisation of the name (`409 "DJ A 
 #### `POST /api/orgs/:org/weeks/:id/resident-djs/import?dryRun=1`
 Bulk import. Send an **`.xlsx` or `.csv`** file as the raw request body (`Content-Type: application/octet-stream`, up to 2 MB, up to 200 DJs). The file needs a header row with a **Name** (or **DJ**) column and a **Rate** (or **Fee**, **Amount**) column; **Notes** is optional. A title above the header is fine. CSV can use commas, semicolons or tabs. Rates can be written `1500`, `R1 500,50` or `1,500.50`.
 
-New DJs are added, DJs already in the week get the new rate (and notes, if given), and nobody is removed. Repeated names and unreadable rows are skipped and reported in `warnings`. All or nothing: a database error saves none.
+New DJs are added, DJs already in the week get the new rate (and notes, if given), and no DJ is removed. The DJs are put in the order of the file, ahead of any DJs that were already there but are not in it. **Importing into a week also deletes that week's lump-sum Resident DJs lines** (`category` `resident`, `isDj` false, such as the recurring Resident DJs cost copied into the week), so only the DJs make up the cost. Importing into the recurring list does not touch the recurring cost. Repeated names and unreadable rows are skipped and reported in `warnings`. All or nothing: a database error saves none.
 
 With `dryRun=1` nothing is saved. The response is the same either way:
 ```json
@@ -210,6 +210,8 @@ With `dryRun=1` nothing is saved. The response is the same either way:
   "applied": false,
   "added": 5, "updated": 1, "unchanged": 0,
   "total": 8650.5,
+  "lumpSum": { "count": 1, "total": 12000 },
+  "reordered": false,
   "rows": [
     { "name": "DJ Alpha", "rate": 3200, "notes": "", "status": "new", "currentRate": null },
     { "name": "Standing DJ", "rate": 950, "notes": "", "status": "update", "currentRate": 900 }
@@ -217,10 +219,10 @@ With `dryRun=1` nothing is saved. The response is the same either way:
   "warnings": ["Row 8 skipped: check the rate"]
 }
 ```
-`status` is `new`, `update` or `unchanged`. `400` for a file with no header, no DJs, or that cannot be read.
+`status` is `new`, `update` or `unchanged`. `lumpSum` is what the import takes out of the week (in a preview, what it would): the number of lump-sum Resident DJs lines and what they added up to. It is always `0` for the recurring list. `reordered` is `true` when the file puts DJs that are already listed in a different order, even if no rate changes. `400` for a file with no header, no DJs, or that cannot be read.
 
 #### `GET /api/orgs/:org/weeks/:id/payment-schedule`
-The week's DJs in name order, in **batches of 5** for a bulk payment. Only DJ rates are included; rider costs are separate lines.
+The week's DJs in the order they were added or imported (the order of the import file), in **batches of 5** for a bulk payment. Only DJ rates are included; rider costs are separate lines.
 ```json
 {
   "weekId": 1, "label": "November 2026 W1", "batchSize": 5, "count": 6, "total": 9700.5,

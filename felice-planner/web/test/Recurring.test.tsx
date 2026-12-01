@@ -109,7 +109,7 @@ describe('RecurringPage', () => {
   });
 
   it('imports resident DJs from a file and then loads the list again', async () => {
-    const result = { applied: false, rows: [{ name: 'Neo', rate: 650, notes: '', status: 'new', currentRate: null }], added: 1, updated: 0, unchanged: 0, total: 650, warnings: [] };
+    const result = { applied: false, rows: [{ name: 'Neo', rate: 650, notes: '', status: 'new', currentRate: null }], added: 1, updated: 0, unchanged: 0, total: 650, lumpSum: { count: 0, total: 0 }, reordered: false, warnings: [] };
     const mock = mockApi({
       'GET /orgs/felice/recurring': [],
       'POST /orgs/felice/recurring/resident-djs/import': (c) => ({ ...result, applied: c.query.dryRun === '0' }),
