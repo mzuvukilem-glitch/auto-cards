@@ -38,7 +38,7 @@ describe('RecurringPage', () => {
     renderOrgPage(<RecurringPage />);
     await screen.findByRole('region', { name: 'Standard Costs' });
     const names = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(names).toEqual(['How this works', 'Resident DJs', 'Import resident DJs from a file', 'Rider Costs', 'Standard Costs', 'Physical Marketing', 'Social Media', 'Hosts & Promoters']);
+    expect(names).toEqual(['How this works', 'Resident DJs', 'Import resident DJs from a file', 'Rider Costs', 'Standard Costs', 'Physical Marketing', 'Social Media', 'Hosts & Promoters', 'Import hosts & promoters from a file']);
   });
 
   it('shows "Loading…" first', async () => {
@@ -106,6 +106,28 @@ describe('RecurringPage', () => {
     // The other recurring costs stay as they were.
     expect(screen.getByLabelText('Amount for MC')).toBeTruthy();
     expect(totalLine()).toBe(`Added to each new week: ${zar(1650)}`);
+  });
+
+  it('imports hosts and promoters from a file into the recurring list, then loads the list again', async () => {
+    const result = {
+      applied: false,
+      rows: [{ name: 'Xoli', rate: 800, riderCost: 200, notes: '', status: 'new', currentRate: null, currentRider: null, riderKept: false }],
+      added: 1, updated: 0, unchanged: 0, total: 800, riderTotal: 200, reordered: false, warnings: [],
+    };
+    const mock = mockApi({
+      'GET /orgs/felice/recurring': [],
+      'POST /orgs/felice/recurring/hosts/import': (c) => ({ ...result, applied: c.query.dryRun === '0' }),
+    });
+    const { user } = renderOrgPage(<RecurringPage />);
+    await screen.findByRole('region', { name: 'Standard Costs' });
+    const card = screen.getByRole('region', { name: 'Import hosts & promoters from a file' });
+    await user.upload(within(card).getByLabelText('File'), xlsx('hosts.xlsx'));
+    await user.click(within(card).getByRole('button', { name: 'Preview' }));
+    mock.set({ 'GET /orgs/felice/recurring': [{ id: 9, category: 'hosts', name: 'Xoli', amount: 800, riderCost: 200, notes: '', isDj: false }] });
+    await user.click(await within(card).findByRole('button', { name: 'Import 1 host' }));
+    expect(await screen.findByLabelText('Rate for Xoli')).toBeTruthy();
+    expect(mock.of('GET', '/orgs/felice/recurring')).toHaveLength(2);
+    expect(mock.of('POST', '/orgs/felice/recurring/hosts/import').map((c) => c.query.dryRun)).toEqual(['1', '0']);
   });
 
   it('imports resident DJs from a file and then loads the list again', async () => {

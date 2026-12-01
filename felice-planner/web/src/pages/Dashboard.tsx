@@ -17,6 +17,7 @@ import {
 } from 'recharts';
 import { CATEGORIES } from '../../../shared/categories.ts';
 import type { SummaryReport, TopEntry } from '../../../shared/types.ts';
+import { AllocationCard } from '../allocation.tsx';
 import { BudgetCard } from '../budget.tsx';
 import { Card, ErrorBanner, Kpi, Loading, PeriodPicker } from '../components.tsx';
 import { lastMonths, money, money0, moneyCompact, percent, useAsync } from '../lib.ts';
@@ -29,15 +30,16 @@ export function DashboardPage() {
   const { api, path } = useOrg();
   const [period, setPeriod] = useState(lastMonths(12));
   const { data, error, loading } = useAsync(async () => {
-    const [months, weeks, acts, hosts, variance, budget] = await Promise.all([
+    const [months, weeks, acts, hosts, variance, budget, allocations] = await Promise.all([
       api.summary(period.from, period.to, 'month'),
       api.summary(period.from, period.to, 'week'),
       api.top(period.from, period.to, 'headline', 10),
       api.top(period.from, period.to, 'hosts', 10),
       api.variance(period.from, period.to, 'month'),
       api.budget(period.from, period.to),
+      api.allocations(period.from, period.to, 'month'),
     ]);
-    return { months, weeks, acts, hosts, variance, budget };
+    return { months, weeks, acts, hosts, variance, budget, allocations };
   }, [period.from, period.to]);
 
   return (
@@ -62,6 +64,7 @@ export function DashboardPage() {
         <>
           <PlanVsActualCard report={data.variance} reportPath={path('/actuals')} importLinks={[{ to: path('/data'), label: 'Import & export' }]} />
           <BudgetCard report={data.budget} to={path('/budget')} />
+          <AllocationCard report={data.allocations} to={path('/reports')} />
           <DashboardBody {...data} />
         </>
       )}

@@ -30,6 +30,7 @@ function install(week: Route = detail([standard(), act(), resident()]), extra: R
     'GET /orgs/felice/weeks/5': week,
     'GET /orgs/felice/rider-prices': [{ id: 1, name: 'Water', cost: 10 }],
     'GET /orgs/felice/weeks/5/payment-schedule': empty_schedule(5),
+    'GET /orgs/felice/weeks/5/host-payment-schedule': empty_schedule(5),
     ...extra,
   });
 }
@@ -306,6 +307,33 @@ describe('the week editor', () => {
     expect(mock.of('GET', '/orgs/felice/weeks').length).toBe(weeksBefore + 1);
   });
 
+  it('imports hosts and promoters from a file, then loads the week and the payment schedule again', async () => {
+    const host = line({ id: 14, weekId: 5, category: 'hosts', name: 'Xoli', amount: 1000, riderCost: 300 });
+    const importResult = {
+      applied: false,
+      rows: [{ name: 'Xoli', rate: 1000, riderCost: 300, notes: '', status: 'new', currentRate: null, currentRider: null, riderKept: false }],
+      added: 1, updated: 0, unchanged: 0, total: 1000, riderTotal: 300, reordered: false, warnings: [],
+    };
+    const schedule = (count: number) => ({ weekId: 5, label: 'May 2026 W1', batchSize: 5, count, total: count * 1000, batches: count ? [{ batchNo: 1, total: 1000, payments: [{ no: 1, name: 'Xoli', amount: 1000, notes: '' }] }] : [] });
+    const mock = install(detail([]), {
+      'POST /orgs/felice/weeks/5/hosts/import': (c: { query: Record<string, string> }) => ({ ...importResult, applied: c.query.dryRun === '0' }),
+      'GET /orgs/felice/weeks/5/host-payment-schedule': schedule(0),
+    });
+    const { user } = open();
+    await screen.findByRole('heading', { name: 'May 2026 W1' });
+    expect(await screen.findByText('Add hosts or promoters to this week to generate a schedule.')).toBeTruthy();
+    const card = screen.getByRole('region', { name: 'Import hosts & promoters from a file' });
+    await user.upload(within(card).getByLabelText('File'), new File(['x'], 'hosts.csv', { type: 'text/csv' }));
+    await user.click(within(card).getByRole('button', { name: 'Preview' }));
+    const weeksBefore = mock.of('GET', '/orgs/felice/weeks').length;
+    mock.set({ 'GET /orgs/felice/weeks/5': detail([host]), 'GET /orgs/felice/weeks/5/host-payment-schedule': schedule(1) });
+    await user.click(await within(card).findByRole('button', { name: 'Import 1 host' }));
+    expect(await screen.findByLabelText('Rate for Xoli')).toBeTruthy();
+    expect(await screen.findByText('Batch 1 of 1')).toBeTruthy();
+    expect(mock.of('GET', '/orgs/felice/weeks').length).toBe(weeksBefore + 1);
+    expect(screen.getByRole('link', { name: 'Download .xlsx' }).getAttribute('href')).toBe('/api/orgs/felice/weeks/5/host-payment-schedule.xlsx');
+  });
+
   it('works with a rider calculator on headline acts and hosts only', async () => {
     const mock = install(detail([act({ riderCost: 120, riderItems: 2 }), standard()]), {
       'GET /orgs/felice/items/10/rider': riderCalc(10, 'DJ Max', [
@@ -352,6 +380,45 @@ describe('the week editor', () => {
     expect(screen.getByRole('button', { name: 'Rider calculator for Xoli' }).textContent).toBe('Rider: 2 items');
     expect(screen.getByRole('button', { name: 'Copy rider of Xoli' })).toBeTruthy();
     expect(txt(document.querySelector('.week-total'))).toContain(zar(5000 + 120 + 800 + 120 + 1000));
+  });
+
+  it('sets a lump sum for Resident DJs and for Hosts & Promoters, and takes the rates booked off it', async () => {
+    const host = line({ id: 14, weekId: 5, category: 'hosts', name: 'Xoli', amount: 1000, riderCost: 300 });
+    const mock = install(detail([resident({ amount: 650 }), host, standard()], { allocations: { resident: 1000, hosts: 800 } }), {
+      'PUT /orgs/felice/weeks/5/allocations': (c: { body: { resident?: number | null; hosts?: number | null } }) => ({ resident: 1000, hosts: null, ...c.body }),
+      'DELETE /orgs/felice/items/12': undefined,
+    });
+    const { user } = open();
+    const residentBar = await screen.findByRole('group', { name: 'Resident DJs lump sum' });
+    const hostBar = screen.getByRole('group', { name: 'Hosts & Promoters lump sum' });
+    expect(txt(residentBar)).toContain(`Remaining ${zar(350)} under`);
+    expect(txt(hostBar)).toContain(`Rates booked ${zar(1000)}`);
+    expect(txt(hostBar)).toContain(`Remaining ${zar(200)} over`);
+
+    // Raising the hosts lump sum saves it, and the figures follow.
+    const box = within(hostBar).getByLabelText('Lump sum for Hosts & Promoters (R)');
+    await user.clear(box);
+    await user.type(box, '1200');
+    await user.tab();
+    await waitFor(() => expect(txt(screen.getByRole('group', { name: 'Hosts & Promoters lump sum' }))).toContain(`Remaining ${zar(200)} under`));
+    expect(mock.of('PUT', '/orgs/felice/weeks/5/allocations')[0]!.body).toEqual({ hosts: 1200 });
+
+    // Taking a DJ off the week puts their rate back into the lump sum.
+    await user.click(screen.getByRole('button', { name: 'Remove DJ Neo' }));
+    await waitFor(() => expect(txt(screen.getByRole('group', { name: 'Resident DJs lump sum' }))).toContain(`Remaining ${zar(1000)} under`));
+
+    // Clearing a lump sum sends null.
+    await user.clear(within(screen.getByRole('group', { name: 'Resident DJs lump sum' })).getByLabelText('Lump sum for Resident DJs (R)'));
+    await user.tab();
+    await waitFor(() => expect(mock.of('PUT', '/orgs/felice/weeks/5/allocations').at(-1)!.body).toEqual({ resident: null }));
+  });
+
+  it('shows no lump sum on the other categories, and invites you to set one when there is none', async () => {
+    install(detail([resident(), standard()]));
+    open();
+    await screen.findByRole('group', { name: 'Resident DJs lump sum' });
+    expect(screen.getAllByRole('group', { name: /lump sum$/ })).toHaveLength(2);
+    expect(txt(screen.getByRole('group', { name: 'Hosts & Promoters lump sum' }))).toContain('Set a lump sum to see how close the Hosts & Promoters rates are to it.');
   });
 
   it('works without prices when the price list cannot be loaded', async () => {

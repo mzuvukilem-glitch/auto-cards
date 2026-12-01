@@ -60,8 +60,18 @@ export interface Item extends LineItem {
 /** A standing cost that is added to every new week. */
 export type RecurringItem = LineItem;
 
+/**
+ * A lump sum set aside for a week's Resident DJs or Hosts & Promoters, in rand. Null means none is set.
+ * The rates of the DJs or hosts booked in the week are taken off it.
+ */
+export interface WeekAllocations {
+  resident: number | null;
+  hosts: number | null;
+}
+
 export interface WeekDetail extends Week {
   items: Item[];
+  allocations: WeekAllocations;
 }
 
 export interface SummaryRow {
@@ -193,6 +203,35 @@ export interface DjImportResult {
   /** Lump-sum Resident DJs lines taken out of the week (in a preview, those that would be). Always none for the recurring list. */
   lumpSum: DjLumpSumRemoval;
   /** True if importing changes the order of the DJs that are already listed, even when no rate changes. */
+  reordered: boolean;
+  warnings: string[];
+}
+
+/** One host or promoter of a bulk import, and what the import does with them. */
+export interface HostImportRow {
+  name: string;
+  rate: number;
+  /** The booking's rider cost after the import: the file's, or the one it already has. */
+  riderCost: number;
+  notes: string;
+  status: DjImportStatus;
+  /** The rate and rider cost they have now, when they are already in the week or list. */
+  currentRate: number | null;
+  currentRider: number | null;
+  /** True if the file's rider cost was not used, because this booking's rider is worked out in the rider calculator. */
+  riderKept: boolean;
+}
+export interface HostImportResult {
+  applied: boolean;
+  rows: HostImportRow[];
+  added: number;
+  updated: number;
+  unchanged: number;
+  /** The rates in the file added up. */
+  total: number;
+  /** The rider costs of those bookings after the import, added up. */
+  riderTotal: number;
+  /** True if importing changes the order of the hosts that are already listed, even when nothing else changes. */
   reordered: boolean;
   warnings: string[];
 }
@@ -447,4 +486,42 @@ export interface BudgetReport {
    * adjustment that this comes to overall, so it is the saved percentage when there is one organisation.
    */
   combined: Omit<BudgetModel, 'slug' | 'name'>;
+}
+
+// ---------------------------------------------------------------------------
+// Lump-sum allocations for Resident DJs and Hosts & Promoters
+// ---------------------------------------------------------------------------
+/** One lump sum against what was spent from it, over one or more weeks. */
+export interface AllocationCell {
+  /** The lump sums set aside, for the weeks that have one. */
+  allocated: number;
+  /** The rates booked in those same weeks. Rider costs are not included. */
+  spent: number;
+  /** What is left: allocated minus spent. Negative means over the lump sum. */
+  remaining: number;
+  /** Weeks that have a lump sum set. */
+  weeks: number;
+  /** Of those, weeks where the rates came to more than the lump sum. */
+  weeksOver: number;
+}
+export interface AllocationPair {
+  resident: AllocationCell;
+  hosts: AllocationCell;
+}
+export interface AllocationRow extends AllocationPair {
+  key: string;
+  label: string;
+  year: number;
+  month: number;
+  weekNo: number | null;
+  /** Per organisation (keyed by slug). */
+  byOrg: Record<string, AllocationPair>;
+}
+export type AllocationTotals = AllocationPair & { byOrg: Record<string, AllocationPair> };
+export interface AllocationReport {
+  from: string;
+  to: string;
+  groupBy: GroupBy;
+  rows: AllocationRow[];
+  totals: AllocationTotals;
 }

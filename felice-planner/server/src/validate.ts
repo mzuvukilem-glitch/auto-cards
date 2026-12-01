@@ -65,6 +65,12 @@ export function period(fromValue: unknown, toValue: unknown) {
   return { from, to };
 }
 
+/** A lump sum in rand for a week's Resident DJs or Hosts & Promoters, or null to clear it. */
+export function allocation(value: unknown, name: string): number | null {
+  if (value === null) return null;
+  return money(value, name) / 100;
+}
+
 /** A budget adjustment in percent, from -100 (nothing) to 1000, with at most two decimals kept. */
 export function percent(value: unknown, name = 'percent'): number {
   const n = parsePercent(value);

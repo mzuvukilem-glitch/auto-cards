@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { CATEGORIES } from '../../../shared/categories.ts';
 import type { GroupBy } from '../../../shared/types.ts';
 import { api } from '../api.ts';
+import { LumpSums } from '../allocation.tsx';
 import { Card, ErrorBanner, Loading, PeriodPicker, Toggle } from '../components.tsx';
 import { lastMonths, money, money0, moneyCompact, percent, useAsync } from '../lib.ts';
 import { useOrganisations } from '../org.tsx';
@@ -184,6 +185,7 @@ export function MasterReportsPage() {
             </div>
           </Card>
 
+          <LumpSums from={period.from} to={period.to} groupBy={groupBy} load={(from, to, by) => api.master.allocations(from, to, by)} orgs={orgs} />
           <TopItems from={period.from} to={period.to} load={(from, to, category) => api.master.top(from, to, category, 20)} />
           <ResidentBookings from={period.from} to={period.to} load={(from, to) => api.master.residentBookings(from, to)} />
         </>

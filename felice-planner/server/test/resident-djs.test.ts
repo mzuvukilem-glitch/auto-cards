@@ -208,6 +208,13 @@ describe('bulk import of resident DJs', () => {
     assert.deepEqual(listed(), ['Mia', 'DJ A', 'DJ B', 'DJ C', 'Zed']);
     assert.deepEqual(felice.repo.paymentSchedule(w.id).batches.flatMap((b) => b.payments.map((p) => p.name)), ['Mia', 'DJ A', 'DJ B', 'DJ C', 'Zed']);
 
+    // A new rate with no notes in the file keeps the notes the DJ had.
+    felice.repo.addResidentDj(w.id, dj('Noted', 10, 'keep me'));
+    const rerate = felice.repo.importResidentDjs(w.id, (await parseResidentDjs(await sheet([['Name', 'Rate'], ['Noted', 20]]))).djs);
+    assert.deepEqual([rerate.updated, felice.repo.getWeek(w.id).items.find((i) => i.name === 'Noted')!.notes], [1, 'keep me']);
+    const renoted = felice.repo.importResidentDjs(w.id, (await parseResidentDjs(await sheet([['Name', 'Rate', 'Notes'], ['Noted', 30, 'new note']]))).djs);
+    assert.deepEqual([renoted.updated, felice.repo.getWeek(w.id).items.find((i) => i.name === 'Noted')!.notes], [1, 'new note']);
+
     // A DJ added by hand after that goes to the end.
     felice.repo.addResidentDj(w.id, dj('Abe', 50));
     assert.deepEqual(listed().at(-1), 'Abe');

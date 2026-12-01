@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { SummaryReport, TopEntry } from '../../shared/types.ts';
 import { DashboardPage, TopTable } from '../src/pages/Dashboard.tsx';
 import { MasterDashboardPage } from '../src/pages/MasterDashboard.tsx';
-import { budgetModel, budgetReport, cats, orgTotals, summaryReport, summaryRow, planActual, varianceReport, varianceRow, varianceTotals } from './fixtures.ts';
+import { allocationReport, budgetModel, budgetReport, cats, orgTotals, summaryReport, summaryRow, planActual, varianceReport, varianceRow, varianceTotals } from './fixtures.ts';
 import { cells, deferred, parts, fail, freezeToday, mockApi, renderOrgPage, renderPage, txt, zar, zar0, felice, alur } from './helpers.tsx';
 
 /** The row of the per-organisation table (six cells), not the one in the budget model card. */
@@ -49,11 +49,12 @@ describe('DashboardPage', () => {
       'GET /orgs/felice/reports/top': (c: { query: Record<string, string> }) => (c.query.category === 'headline' ? acts : []),
       'GET /orgs/felice/reports/variance': noActuals,
       'GET /orgs/felice/budget': budgetReport(),
+      'GET /orgs/felice/reports/allocations': allocationReport(),
       ...overrides,
     };
   }
 
-  it('asks for the last twelve months in six requests', async () => {
+  it('asks for the last twelve months in seven requests', async () => {
     freezeToday('2026-06-15T10:00:00');
     const mock = mockApi(routes());
     renderOrgPage(<DashboardPage />);
@@ -62,6 +63,7 @@ describe('DashboardPage', () => {
     await screen.findByText('Total spend');
     expect(mock.calls.map((c) => `${c.path} ${c.query.groupBy ?? c.query.category}`).sort()).toEqual([
       '/orgs/felice/budget undefined',
+      '/orgs/felice/reports/allocations month',
       '/orgs/felice/reports/summary month',
       '/orgs/felice/reports/summary week',
       '/orgs/felice/reports/top headline',
@@ -192,6 +194,7 @@ describe('MasterDashboardPage', () => {
       'GET /master/summary': (c: { query: Record<string, string> }) => (c.query.groupBy === 'week' ? weeksReport() : monthsReport()),
       'GET /master/top': (c: { query: Record<string, string> }) => (c.query.category === 'hosts' ? acts : []),
       'GET /master/variance': noActuals,
+      'GET /master/allocations': allocationReport(),
       'GET /master/budget': budgetReport([budgetModel(), budgetModel('alur', 'Alur', { standard: 2000 }, 2)]),
       ...overrides,
     };
@@ -205,6 +208,7 @@ describe('MasterDashboardPage', () => {
     expect(screen.getAllByRole('img', { name: /logo$/ })).toHaveLength(2);
     await screen.findByText('Combined spend');
     expect(mock.calls.map((c) => `${c.path} ${c.query.groupBy ?? c.query.category}`).sort()).toEqual([
+      '/master/allocations month',
       '/master/budget undefined',
       '/master/summary month',
       '/master/summary week',

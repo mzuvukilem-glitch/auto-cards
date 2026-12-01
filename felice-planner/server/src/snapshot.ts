@@ -15,7 +15,7 @@ import { openDb, transaction } from './db.ts';
 import { HttpError } from './validate.ts';
 
 /** Every table that holds data, parents before children. Organisations are fixed and are not restored. */
-const TABLES = ['budget_settings', 'rider_prices', 'recurring_items', 'weeks', 'items', 'actual_weeks', 'actual_sections', 'rider_lines'];
+const TABLES = ['budget_settings', 'rider_prices', 'recurring_items', 'weeks', 'week_allocations', 'items', 'actual_weeks', 'actual_sections', 'rider_lines'];
 
 const SQLITE_HEADER = 'SQLite format 3\0';
 const quote = (path: string) => `'${path.replace(/'/g, "''")}'`;

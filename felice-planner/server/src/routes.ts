@@ -1,9 +1,10 @@
 import express, { Router, type Request, type Response } from 'express';
+import { ALLOCATION_KEYS } from '../../shared/allocations.ts';
 import { categoryLabel, groupTotals, hasRiderCost, weekLabel } from '../../shared/categories.ts';
 import type { ActualImportPreview, CompareReport, GroupBy, ImportResult } from '../../shared/types.ts';
 import { applyAdjustments, listSheets, loadWorkbook, readSheet, summarise, toPreviewSections } from './actuals.ts';
 import { TEMPLATES, templateById } from './templates.ts';
-import { buildBudgetExport, buildExport, buildPaymentSchedule, parseResidentDjs, parseRiderPrices, parseWorkbook } from './excel.ts';
+import { buildBudgetExport, buildExport, buildPaymentSchedule, parseHosts, parseResidentDjs, parseRiderPrices, parseWorkbook } from './excel.ts';
 import type { NewDj, NewItem, NewPrice, NewRiderLine } from './repo.ts';
 import type { Backups } from './snapshot.ts';
 import type { Scope, Stores } from './stores.ts';
@@ -75,6 +76,13 @@ async function djListFrom(req: Request) {
   const data = req.body;
   if (!Buffer.isBuffer(data) || data.length === 0) throw new v.HttpError(400, 'Upload an Excel (.xlsx) or CSV file');
   return parseResidentDjs(data);
+}
+
+/** Reads an uploaded .xlsx or .csv list of hosts and promoters. */
+async function hostListFrom(req: Request) {
+  const data = req.body;
+  if (!Buffer.isBuffer(data) || data.length === 0) throw new v.HttpError(400, 'Upload an Excel (.xlsx) or CSV file');
+  return parseHosts(data);
 }
 
 /** Reads an uploaded .xlsx or .csv rider price list. */
@@ -197,6 +205,15 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
     res.status(204).end();
   });
 
+  // --- Lump sums for Resident DJs and Hosts & Promoters ----------------------------
+  // Body: { resident?: number | null, hosts?: number | null } in rand. A key left out is not changed; null clears it.
+  org.put('/weeks/:id/allocations', (req, res) => {
+    const b = body(req);
+    const patch: { resident?: number | null; hosts?: number | null } = {};
+    for (const key of ALLOCATION_KEYS) if (b[key] !== undefined) patch[key] = v.allocation(b[key], `${key} lump sum`);
+    res.json(scopeOf(res).repo.setAllocations(v.id(req.params.id), patch));
+  });
+
   // --- Line items ------------------------------------------------------------
   org.post('/weeks/:id/items', (req, res) => {
     res.status(201).json(scopeOf(res).repo.addItem(v.id(req.params.id), itemFrom(body(req))));
@@ -275,7 +292,34 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
     res.type(XLSX).attachment(`${orgs[0]!.slug}_resident-dj-payments_${stamp}.xlsx`).send(file);
   });
 
+  // --- Hosts & promoters: bulk import and the payment schedule ---------------
+  // Upload an .xlsx or .csv as the raw request body. ?dryRun=1 previews without saving.
+  org.post('/weeks/:id/hosts/import', express.raw({ type: () => true, limit: '2mb' }), async (req, res) => {
+    const { repo } = scopeOf(res);
+    const weekId = v.id(req.params.id);
+    const { hosts, warnings } = await hostListFrom(req);
+    const result = isDryRun(req) ? repo.previewHosts(weekId, hosts) : repo.importHosts(weekId, hosts);
+    res.json({ ...result, warnings });
+  });
+  org.get('/weeks/:id/host-payment-schedule', (req, res) => {
+    res.json(scopeOf(res).repo.hostPaymentSchedule(v.id(req.params.id)));
+  });
+  org.get('/weeks/:id/host-payment-schedule.xlsx', async (req, res) => {
+    const { repo, orgs } = scopeOf(res);
+    const week = repo.getWeek(v.id(req.params.id));
+    const schedule = repo.hostPaymentSchedule(week.id);
+    if (schedule.count === 0) throw new v.HttpError(400, 'This week has no hosts or promoters to pay yet');
+    const file = await buildPaymentSchedule(schedule, orgs[0]!.name, 'host');
+    const stamp = `${week.year}-${String(week.month).padStart(2, '0')}-W${week.weekNo}`;
+    res.type(XLSX).attachment(`${orgs[0]!.slug}_host-payments_${stamp}.xlsx`).send(file);
+  });
   // --- Recurring costs (added to every new week) ----------------------------
+  org.post('/recurring/hosts/import', express.raw({ type: () => true, limit: '2mb' }), async (req, res) => {
+    const { repo } = scopeOf(res);
+    const { hosts, warnings } = await hostListFrom(req);
+    const result = isDryRun(req) ? repo.previewRecurringHosts(hosts) : repo.importRecurringHosts(hosts);
+    res.json({ ...result, warnings });
+  });
   org.post('/recurring/resident-djs', (req, res) => {
     res.status(201).json(scopeOf(res).repo.addRecurringDj(djFrom(body(req))));
   });
@@ -310,6 +354,10 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
     res.json(scopeOf(res).reports.summary(from, to, groupBy(req.query.groupBy)));
   });
 
+  org.get('/reports/allocations', (req, res) => {
+    const { from, to } = v.period(req.query.from, req.query.to);
+    res.json(scopeOf(res).reports.allocations(from, to, groupBy(req.query.groupBy)));
+  });
   org.get('/reports/top', (req, res) => {
     const { from, to } = v.period(req.query.from, req.query.to);
     const limit = req.query.limit === undefined ? 10 : v.int(req.query.limit, 'limit', 1, 100);
@@ -336,8 +384,9 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
   org.get('/reports/export.xlsx', async (req, res) => {
     const { reports, orgs } = scopeOf(res);
     const { from, to } = v.period(req.query.from, req.query.to);
-    const report = reports.summary(from, to, groupBy(req.query.groupBy));
-    const file = await buildExport(report, reports.lineItems(from, to), `${orgs[0]!.name} report`, orgs);
+    const by = groupBy(req.query.groupBy);
+    const report = reports.summary(from, to, by);
+    const file = await buildExport(report, reports.lineItems(from, to), `${orgs[0]!.name} report`, orgs, reports.allocations(from, to, by));
     res
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .attachment(`${orgs[0]!.slug}_${from.key}_to_${to.key}.xlsx`)
@@ -505,6 +554,10 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
     res.json(scopeOf(res).reports.summary(from, to, groupBy(req.query.groupBy)));
   });
 
+  master.get('/allocations', (req, res) => {
+    const { from, to } = v.period(req.query.from, req.query.to);
+    res.json(scopeOf(res).reports.allocations(from, to, groupBy(req.query.groupBy)));
+  });
   master.get('/top', (req, res) => {
     const { from, to } = v.period(req.query.from, req.query.to);
     const limit = req.query.limit === undefined ? 10 : v.int(req.query.limit, 'limit', 1, 100);
@@ -545,8 +598,9 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
   master.get('/export.xlsx', async (req, res) => {
     const { reports, orgs } = scopeOf(res);
     const { from, to } = v.period(req.query.from, req.query.to);
-    const report = reports.summary(from, to, groupBy(req.query.groupBy));
-    const file = await buildExport(report, reports.lineItems(from, to), 'Combined report', orgs);
+    const by = groupBy(req.query.groupBy);
+    const report = reports.summary(from, to, by);
+    const file = await buildExport(report, reports.lineItems(from, to), 'Combined report', orgs, reports.allocations(from, to, by));
     res
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .attachment(`combined_${from.key}_to_${to.key}.xlsx`)

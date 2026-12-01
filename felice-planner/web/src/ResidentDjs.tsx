@@ -1,6 +1,6 @@
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { PAYMENT_BATCH_SIZE } from '../../shared/categories.ts';
-import type { DjImportResult, LineItem } from '../../shared/types.ts';
+import type { DjImportResult, LineItem, PaymentSchedule } from '../../shared/types.ts';
 import type { ItemInput, OrgApi } from './api.ts';
 import { Card, ErrorBanner, Loading, TemplateLink } from './components.tsx';
 import { CategorySection, type LineActions } from './ItemEditor.tsx';
@@ -22,6 +22,7 @@ export function ResidentDjSection<T extends LineItem>({
   onItemsChange,
   onImported,
   extra,
+  allocation,
 }: {
   /** Saves a single DJ: add, change the rate or name, remove. */
   actions: LineActions;
@@ -33,6 +34,8 @@ export function ResidentDjSection<T extends LineItem>({
   onImported: () => void;
   /** Extra cards shown under the DJ list, such as the payment schedule. */
   extra?: ReactNode;
+  /** The week's lump sum for Resident DJs, shown under the heading. */
+  allocation?: ReactNode;
 }) {
   // In the order they were added or imported, so a list imported from a file reads the way the file does.
   const djs = useMemo(() => items.filter((i) => i.isDj), [items]);
@@ -47,6 +50,7 @@ export function ResidentDjSection<T extends LineItem>({
         color={RESIDENT_COLOR}
         amountLabel="Rate"
         hint={DJ_HINT}
+        allocation={allocation}
         items={djs}
         onItemsChange={(changed) => onItemsChange([...lumps, ...changed])}
       />
@@ -271,25 +275,76 @@ export function PaymentSchedulePanel({
   /** Changes whenever the week's DJs change, so the schedule is read again. */
   signature: string;
 }) {
-  const { data, error, loading } = useAsync(() => api.paymentSchedule(weekId), [weekId, signature]);
+  return (
+    <SchedulePanel
+      weekId={weekId}
+      signature={signature}
+      load={() => api.paymentSchedule(weekId)}
+      url={api.paymentScheduleUrl(weekId)}
+      description={`The week's resident DJs in the order they were added or imported, in batches of ${PAYMENT_BATCH_SIZE}, for a bulk payment. Only the DJ rates are included.`}
+      empty="Add resident DJs to this week to generate a schedule."
+      column="DJ"
+      noun="DJ"
+    />
+  );
+}
+
+/** The week's hosts and promoters in batches of 5 for a bulk payment, with an Excel download. */
+export function HostPaymentSchedulePanel({ api, weekId, signature }: { api: OrgApi; weekId: number; signature: string }) {
+  return (
+    <SchedulePanel
+      weekId={weekId}
+      signature={signature}
+      load={() => api.hostPaymentSchedule(weekId)}
+      url={api.hostPaymentScheduleUrl(weekId)}
+      title="Hosts & promoters payment schedule"
+      description={`The week's hosts and promoters in the order they were added or imported, in batches of ${PAYMENT_BATCH_SIZE}, for a bulk payment. Only the rates are included: each rider cost is separate.`}
+      empty="Add hosts or promoters to this week to generate a schedule."
+      column="Host / promoter"
+      noun="host"
+    />
+  );
+}
+
+function SchedulePanel({
+  weekId,
+  signature,
+  load,
+  url,
+  title = 'Payment schedule',
+  description,
+  empty,
+  column,
+  noun,
+}: {
+  weekId: number;
+  signature: string;
+  load: () => Promise<PaymentSchedule>;
+  url: string;
+  title?: string;
+  description: string;
+  empty: string;
+  column: string;
+  /** What is being paid, singular: "DJ" or "host". */
+  noun: string;
+}) {
+  const { data, error, loading } = useAsync(load, [weekId, signature]);
 
   return (
     <Card
-      title="Payment schedule"
+      title={title}
       actions={
         data && data.count > 0 ? (
-          <a className="button primary" href={api.paymentScheduleUrl(weekId)} download>
+          <a className="button primary" href={url} download>
             Download .xlsx
           </a>
         ) : undefined
       }
     >
-      <p className="muted">
-        The week's resident DJs in the order they were added or imported, in batches of {PAYMENT_BATCH_SIZE}, for a bulk payment. Only the DJ rates are included.
-      </p>
+      <p className="muted">{description}</p>
       <ErrorBanner message={error} />
       {loading && !data && <Loading />}
-      {data && data.count === 0 && <p className="muted">Add resident DJs to this week to generate a schedule.</p>}
+      {data && data.count === 0 && <p className="muted">{empty}</p>}
       {data && data.count > 0 && (
         <div className="schedule">
           {data.batches.map((b) => (
@@ -301,7 +356,7 @@ export function PaymentSchedulePanel({
                 <thead>
                   <tr>
                     <th scope="col">No.</th>
-                    <th scope="col">DJ</th>
+                    <th scope="col">{column}</th>
                     <th scope="col" className="num">
                       Amount
                     </th>
@@ -328,8 +383,8 @@ export function PaymentSchedulePanel({
             </div>
           ))}
           <p className="week-total-line">
-            {data.count} DJ{data.count === 1 ? '' : 's'} in {data.batches.length} batch{data.batches.length === 1 ? '' : 'es'}. Total to pay:{' '}
-            <strong>{money(data.total)}</strong>
+            {data.count} {noun}
+            {data.count === 1 ? '' : 's'} in {data.batches.length} batch{data.batches.length === 1 ? '' : 'es'}. Total to pay: <strong>{money(data.total)}</strong>
           </p>
         </div>
       )}

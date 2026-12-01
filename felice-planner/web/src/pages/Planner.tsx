@@ -1,13 +1,16 @@
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
+import { allocationSpend } from '../../../shared/allocations.ts';
 import { CATEGORIES, MONTH_NAMES, hasRiderCost, isIgnoredLump, monthLabel, weekLabel } from '../../../shared/categories.ts';
 import type { Item, WeekDetail, WeekSummary } from '../../../shared/types.ts';
+import { AllocationBar } from '../allocation.tsx';
 import { Card, ErrorBanner, Loading } from '../components.tsx';
 import { CategorySection, type LineActions } from '../ItemEditor.tsx';
 import { errorMessage, money, useAsync } from '../lib.ts';
 import { OrgBadge, useOrg } from '../org.tsx';
 import { type RiderTools } from '../RiderCalculator.tsx';
-import { PaymentSchedulePanel, ResidentDjSection, djActions } from '../ResidentDjs.tsx';
+import { HostImport } from '../Hosts.tsx';
+import { HostPaymentSchedulePanel, PaymentSchedulePanel, ResidentDjSection, djActions } from '../ResidentDjs.tsx';
 
 export function PlannerPage() {
   const { api, path } = useOrg();
@@ -201,10 +204,27 @@ function WeekEditor({ weekId, onChanged, onDeleted }: { weekId: number; onChange
       },
     },
   };
+  const hostSignature = week.items
+    .filter((i) => i.category === 'hosts')
+    .map((i) => `${i.id}:${i.name}:${i.amount}`)
+    .join('|');
   const djSignature = week.items
     .filter((i) => i.isDj)
     .map((i) => `${i.id}:${i.name}:${i.amount}`)
     .join('|');
+
+  // A lump sum for the week's Resident DJs or Hosts & Promoters, with the rates booked taken off it.
+  const allocationFor = (key: 'resident' | 'hosts', label: string) => (
+    <AllocationBar
+      label={label}
+      allocated={week.allocations[key]}
+      spent={allocationSpend(week.items, key)}
+      onSave={async (value) => {
+        const allocations = await api.setAllocations(week.id, { [key]: value });
+        setData((current) => current && { ...current, allocations });
+      }}
+    />
+  );
 
   async function removeWeek() {
     if (!week || !window.confirm(`Delete ${weekLabel(week.year, week.month, week.weekNo)} and all its lines? This can't be undone.`)) return;
@@ -246,19 +266,34 @@ function WeekEditor({ weekId, onChanged, onDeleted }: { weekId: number; onChange
               onChanged();
             }}
             extra={<PaymentSchedulePanel api={api} weekId={week.id} signature={djSignature} />}
+            allocation={allocationFor('resident', 'Resident DJs')}
           />
         ) : (
-          <CategorySection
-            key={c.key}
-            actions={actions}
-            category={c.key}
-            label={c.label}
-            color={c.color}
-            hint={c.key === 'rider' ? RIDER_HINT : undefined}
-            rider={hasRiderCost(c.key) ? tools : undefined}
-            items={week.items.filter((i) => i.category === c.key)}
-            onItemsChange={(changed) => replaceItems([...week.items.filter((i) => i.category !== c.key), ...changed])}
-          />
+          <Fragment key={c.key}>
+            <CategorySection
+              actions={actions}
+              category={c.key}
+              label={c.label}
+              color={c.color}
+              hint={c.key === 'rider' ? RIDER_HINT : undefined}
+              rider={hasRiderCost(c.key) ? tools : undefined}
+              allocation={c.key === 'hosts' ? allocationFor('hosts', 'Hosts & Promoters') : undefined}
+              items={week.items.filter((i) => i.category === c.key)}
+              onItemsChange={(changed) => replaceItems([...week.items.filter((i) => i.category !== c.key), ...changed])}
+            />
+            {c.key === 'hosts' && (
+              <>
+                <HostImport
+                  importList={(file, dryRun) => api.importHosts(week.id, file, dryRun)}
+                  onImported={() => {
+                    reload();
+                    onChanged();
+                  }}
+                />
+                <HostPaymentSchedulePanel api={api} weekId={week.id} signature={hostSignature} />
+              </>
+            )}
+          </Fragment>
         ),
       )}
     </>

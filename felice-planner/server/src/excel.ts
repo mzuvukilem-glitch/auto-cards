@@ -9,8 +9,9 @@ import {
   weekLabel,
   type CategoryKey,
 } from '../../shared/categories.ts';
-import type { BudgetModel, BudgetReport, Organisation, PaymentSchedule, SummaryReport } from '../../shared/types.ts';
-import type { NewDj, NewItem, NewPrice, WeekInput } from './repo.ts';
+import { ALLOCATIONS } from '../../shared/allocations.ts';
+import type { AllocationPair, AllocationReport, BudgetModel, BudgetReport, Organisation, PaymentSchedule, SummaryReport } from '../../shared/types.ts';
+import type { NewDj, NewHost, NewItem, NewPrice, WeekInput } from './repo.ts';
 import { HttpError } from './validate.ts';
 
 const MONEY_FORMAT = '"R" #,##0.00';
@@ -94,7 +95,7 @@ interface ExportLine {
 }
 
 /** Workbook with a period summary plus a flat "Line Items" sheet that can be imported again. */
-export async function buildExport(report: SummaryReport, lines: ExportLine[], title: string, orgs: Organisation[]): Promise<Buffer> {
+export async function buildExport(report: SummaryReport, lines: ExportLine[], title: string, orgs: Organisation[], allocations?: AllocationReport): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Alur & Felice Planner';
   wb.created = new Date();
@@ -123,6 +124,30 @@ export async function buildExport(report: SummaryReport, lines: ExportLine[], ti
   for (let c = 3; c <= CATEGORY_KEYS.length + 3 + orgColumns.length; c++) {
     summary.getColumn(c).width = 18;
     summary.getColumn(c).numFmt = MONEY_FORMAT;
+  }
+
+  // The lump sums for Resident DJs and Hosts & Promoters against the rates booked from them, in the same rows.
+  if (allocations) {
+    const ws = wb.addWorksheet('Lump sums', { views: [{ state: 'frozen', ySplit: 4 }] });
+    ws.addRow([`${title}: lump sums for Resident DJs and Hosts & Promoters, ${allocations.from} to ${allocations.to}`]).font = { bold: true, size: 14 };
+    ws.addRow(['Only weeks that have a lump sum are counted. Spent is the rates booked (rider costs are separate). Remaining is the lump sum minus spent: negative means over.']);
+    ws.addRow([]);
+    const head = ws.addRow(['Period', ...ALLOCATIONS.flatMap((a) => [`${a.label} lump sum`, `${a.label} spent`, `${a.label} remaining`])]);
+    head.font = { bold: true };
+    const line = (label: string, pair: AllocationPair) =>
+      ws.addRow([label, ...ALLOCATIONS.flatMap((a) => [pair[a.key].allocated, pair[a.key].spent, pair[a.key].remaining])]);
+    for (const r of allocations.rows) line(r.label, r);
+    line('Total', allocations.totals).font = { bold: true };
+    if (combined) {
+      ws.addRow([]);
+      ws.addRow(['By organisation']).font = { bold: true };
+      for (const o of orgs) line(o.name, allocations.totals.byOrg[o.slug]!);
+    }
+    ws.getColumn(1).width = 22;
+    for (let c = 2; c <= 1 + ALLOCATIONS.length * 3; c++) {
+      ws.getColumn(c).width = 22;
+      ws.getColumn(c).numFmt = MONEY_FORMAT;
+    }
   }
 
   const items = wb.addWorksheet('Line Items', { views: [{ state: 'frozen', ySplit: 1 }] });
@@ -163,7 +188,11 @@ export async function buildExport(report: SummaryReport, lines: ExportLine[], ti
  * The bulk payment schedule for one week's resident DJs: one block per batch, with a subtotal for each
  * batch and a grand total. The Paid column is left empty to tick off as the payments go through.
  */
-export async function buildPaymentSchedule(schedule: PaymentSchedule, orgName: string): Promise<Buffer> {
+export async function buildPaymentSchedule(schedule: PaymentSchedule, orgName: string, kind: 'dj' | 'host' = 'dj'): Promise<Buffer> {
+  const words =
+    kind === 'dj'
+      ? { title: 'resident DJ payments', plural: 'DJs', column: 'DJ', note: 'Amounts are the DJ rates.' }
+      : { title: 'hosts & promoters payments', plural: 'hosts and promoters', column: 'Host / promoter', note: 'Amounts are the host rates. Rider costs are separate.' };
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Alur & Felice Planner';
   wb.created = new Date();
@@ -179,10 +208,10 @@ export async function buildPaymentSchedule(schedule: PaymentSchedule, orgName: s
     { key: 'paid', width: 10 },
   ];
 
-  ws.addRow([`${orgName} resident DJ payments: ${schedule.label}`]).font = { bold: true, size: 14 };
-  ws.addRow([`${schedule.count} DJs in ${schedule.batches.length} batches of up to ${schedule.batchSize}. Amounts are the DJ rates.`]);
+  ws.addRow([`${orgName} ${words.title}: ${schedule.label}`]).font = { bold: true, size: 14 };
+  ws.addRow([`${schedule.count} ${words.plural} in ${schedule.batches.length} batches of up to ${schedule.batchSize}. ${words.note}`]);
   ws.addRow([]);
-  const header = ws.addRow(['Batch', 'No.', 'DJ', 'Amount', 'Notes', 'Paid']);
+  const header = ws.addRow(['Batch', 'No.', words.column, 'Amount', 'Notes', 'Paid']);
   header.font = { bold: true };
   header.alignment = { horizontal: 'left' };
   ws.views = [{ state: 'frozen', ySplit: header.number }];
@@ -373,6 +402,79 @@ async function readSheets(data: Buffer): Promise<ExcelJS.Worksheet[]> {
   } catch {
     throw new ImportError('The file could not be read. Upload an Excel (.xlsx) or CSV file.');
   }
+}
+
+export interface ParsedHostList {
+  hosts: NewHost[];
+  warnings: string[];
+}
+
+/**
+ * Reads a list of hosts and promoters. The first rows must hold a header with a Name column (or "Host" or
+ * "Promoter") and a Rate column (or "Fee" or "Amount"); Rider cost and Notes are optional. A host appears once:
+ * repeats are skipped and reported. A blank Rider cost leaves the rider cost as it is (0 for a new host).
+ */
+export async function parseHosts(data: Buffer): Promise<ParsedHostList> {
+  const sheets = await readSheets(data);
+  const { warnings, warn } = warningCollector();
+  for (const ws of sheets) {
+    let headerRow = 0;
+    let nameCol = 0;
+    let rateCol = 0;
+    let riderCol = 0;
+    let notesCol = 0;
+    for (let r = 1; r <= Math.min(ws.rowCount, 10) && !headerRow; r++) {
+      let n = 0;
+      let rate = 0;
+      let rider = 0;
+      let notes = 0;
+      ws.getRow(r).eachCell((cell, col) => {
+        const t = cellText(cell.value).toLowerCase();
+        if (/^(host|promoter|host\s*(\/|&|and)\s*promoter)(\s+name)?$|^name$/.test(t)) n ||= col;
+        else if (/^(rate|fee|amount|cost|payment)$/.test(t)) rate ||= col;
+        else if (/^rider(\s+(cost|amount))?$/.test(t)) rider ||= col;
+        else if (/^(notes?|reference|comments?)$/.test(t)) notes ||= col;
+      });
+      if (n && rate) [headerRow, nameCol, rateCol, riderCol, notesCol] = [r, n, rate, rider, notes];
+    }
+    if (!headerRow) continue;
+    const hosts: NewHost[] = [];
+    const seen = new Set<string>();
+    for (let r = headerRow + 1; r <= ws.rowCount; r++) {
+      const row = ws.getRow(r);
+      const nameText = cellText(row.getCell(nameCol).value);
+      const rateValue = row.getCell(rateCol).value;
+      const riderValue = riderCol ? row.getCell(riderCol).value : null;
+      if (nameText === '' && cellText(rateValue) === '') continue; // blank row
+      const rate = parseRate(rateValue);
+      const rider = cellText(riderValue) === '' ? null : parseRate(riderValue);
+      const problems: string[] = [];
+      if (!nameText) problems.push('name');
+      else if (nameText.length > 200) problems.push('name (200 characters at most)');
+      if (rate === null || rate < 0 || rate > 1_000_000_000) problems.push('rate');
+      if (cellText(riderValue) !== '' && (rider === null || rider < 0 || rider > 1_000_000_000)) problems.push('rider cost');
+      if (problems.length) {
+        warn(`Row ${r} skipped: check the ${problems.join(' and ')}`);
+        continue;
+      }
+      const key = nameText.toLowerCase();
+      if (seen.has(key)) {
+        warn(`Row ${r} skipped: ${nameText} is already in the list`);
+        continue;
+      }
+      seen.add(key);
+      hosts.push({
+        name: nameText,
+        rateCents: toCents(rate!),
+        riderCents: rider === null ? null : toCents(rider),
+        notes: notesCol ? cellText(row.getCell(notesCol).value).slice(0, 1000) : '',
+      });
+    }
+    if (hosts.length > MAX_DJS_PER_FILE) throw new ImportError(`A file can have at most ${MAX_DJS_PER_FILE} hosts`);
+    if (hosts.length === 0) throw new ImportError('No hosts were found below the header row');
+    return { hosts, warnings };
+  }
+  throw new ImportError('No header row found. The first rows need columns called "Name" (or "Host") and "Rate".');
 }
 
 export interface ParsedDjList {

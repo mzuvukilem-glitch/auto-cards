@@ -4,11 +4,13 @@ import type {
   ActualSheetList,
   ActualWeekDetail,
   ActualWeekSummary,
+  AllocationReport,
   BudgetReport,
   VarianceReport,
   CompareMode,
   CompareReport,
   DjImportResult,
+  HostImportResult,
   GroupBy,
   ImportResult,
   Item,
@@ -22,6 +24,7 @@ import type {
   RiderPriceImportResult,
   SummaryReport,
   TopEntry,
+  WeekAllocations,
   WeekDetail,
   WeekSummary,
 } from '../../shared/types.ts';
@@ -115,6 +118,9 @@ function orgApi(slug: string) {
       request<WeekDetail>('POST', `${base}/weeks`, input),
     updateWeekNotes: (id: number, notes: string) => request<WeekDetail>('PATCH', `${base}/weeks/${id}`, { notes }),
     deleteWeek: (id: number) => request<void>('DELETE', `${base}/weeks/${id}`),
+    /** Sets (a number, in rand), changes or clears (null) a week's lump sums. A key left out is not changed. */
+    setAllocations: (weekId: number, patch: { resident?: number | null; hosts?: number | null }) =>
+      request<WeekAllocations>('PUT', `${base}/weeks/${weekId}/allocations`, patch),
 
     addItem: (weekId: number, item: ItemInput) => request<Item>('POST', `${base}/weeks/${weekId}/items`, item),
     updateItem: (id: number, item: ItemInput) => request<Item>('PUT', `${base}/items/${id}`, item),
@@ -134,6 +140,13 @@ function orgApi(slug: string) {
       request<DjImportResult>('POST', `${base}/weeks/${weekId}/resident-djs/import?${qs({ dryRun: dryRun ? 1 : 0 })}`, file),
     paymentSchedule: (weekId: number) => request<PaymentSchedule>('GET', `${base}/weeks/${weekId}/payment-schedule`),
     paymentScheduleUrl: (weekId: number) => `/api${base}/weeks/${weekId}/payment-schedule.xlsx`,
+
+    importHosts: (weekId: number, file: File, dryRun: boolean) =>
+      request<HostImportResult>('POST', `${base}/weeks/${weekId}/hosts/import?${qs({ dryRun: dryRun ? 1 : 0 })}`, file),
+    importRecurringHosts: (file: File, dryRun: boolean) =>
+      request<HostImportResult>('POST', `${base}/recurring/hosts/import?${qs({ dryRun: dryRun ? 1 : 0 })}`, file),
+    hostPaymentSchedule: (weekId: number) => request<PaymentSchedule>('GET', `${base}/weeks/${weekId}/host-payment-schedule`),
+    hostPaymentScheduleUrl: (weekId: number) => `/api${base}/weeks/${weekId}/host-payment-schedule.xlsx`,
 
     addRecurringDj: (dj: DjInput) => request<LineItem>('POST', `${base}/recurring/resident-djs`, dj),
     importRecurringDjs: (file: File, dryRun: boolean) =>
@@ -179,6 +192,9 @@ function orgApi(slug: string) {
     variance: (from: string, to: string, groupBy: GroupBy) =>
       request<VarianceReport>('GET', `${base}/reports/variance?${qs({ from, to, groupBy })}`),
 
+    allocations: (from: string, to: string, groupBy: GroupBy) =>
+      request<AllocationReport>('GET', `${base}/reports/allocations?${qs({ from, to, groupBy })}`),
+
     /** The budget model. `percent` tries another percentage without saving it. */
     budget: (from: string, to: string, percent?: number) => request<BudgetReport>('GET', `${base}/budget?${qs({ from, to, percent })}`),
     saveBudget: (percent: number) => request<{ percent: number }>('PUT', `${base}/budget`, { percent }),
@@ -205,6 +221,9 @@ const master = {
   /** One combined month against another. */
   compareMonths: (a: string, b: string) => request<CompareReport>('GET', `/master/compare?${qs({ mode: 'month', a, b })}`),
   exportUrl: (from: string, to: string, groupBy: GroupBy) => `/api/master/export.xlsx?${qs({ from, to, groupBy })}`,
+  /** Lump sums for Resident DJs and Hosts & Promoters against what was spent, both organisations together. */
+  allocations: (from: string, to: string, groupBy: GroupBy) =>
+    request<AllocationReport>('GET', `/master/allocations?${qs({ from, to, groupBy })}`),
   /** The budget model of every organisation, and the two together. `percent` tries one percentage for all of them. */
   budget: (from: string, to: string, percent?: number) => request<BudgetReport>('GET', `/master/budget?${qs({ from, to, percent })}`),
   budgetExportUrl: (from: string, to: string, percent?: number) => `/api/master/budget/export.xlsx?${qs({ from, to, percent })}`,

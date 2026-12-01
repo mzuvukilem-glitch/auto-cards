@@ -10,12 +10,15 @@ import {
   type CategoryKey,
   type VarianceGroupKey,
 } from '../../shared/categories.ts';
+import { ALLOCATION_KEYS, type AllocationKey } from '../../shared/allocations.ts';
 import type {
   ActualSection,
   ActualWeekDetail,
   ActualWeekSummary,
   DjImportResult,
   DjImportRow,
+  HostImportResult,
+  HostImportRow,
   Item,
   PaymentSchedule,
   RecurringItem,
@@ -25,6 +28,7 @@ import type {
   RiderPriceImportResult,
   RiderPriceImportRow,
   Week,
+  WeekAllocations,
   WeekDetail,
   WeekSummary,
 } from '../../shared/types.ts';
@@ -62,6 +66,14 @@ export interface NewRiderLine {
 export interface NewDj {
   name: string;
   rateCents: number;
+  notes: string;
+}
+
+/** One host or promoter of an import. `riderCents` is null when the file does not give a rider cost. */
+export interface NewHost {
+  name: string;
+  rateCents: number;
+  riderCents: number | null;
   notes: string;
 }
 
@@ -147,6 +159,17 @@ interface DjTarget {
   ids(): number[];
 }
 
+/** One lump sum set aside for one week, with what was spent from it. */
+export interface AllocationWeek {
+  orgId: number;
+  year: number;
+  month: number;
+  weekNo: number;
+  key: AllocationKey;
+  allocated: number;
+  spent: number;
+}
+
 export type Repo = ReturnType<typeof createRepo>;
 
 /**
@@ -204,6 +227,20 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     djInWeek: db.prepare('SELECT * FROM items WHERE week_id = ? AND dj = 1 AND lower(trim(name)) = lower(trim(?))'),
     // The DJs of a week in the order they were added or imported, which is the order of the file they came from.
     djsInWeek: db.prepare('SELECT * FROM items WHERE week_id = ? AND dj = 1 ORDER BY sort, id'),
+    hostInWeek: db.prepare(
+      `SELECT i.*, (SELECT COUNT(*) FROM rider_lines l WHERE l.item_id = i.id) AS rider_n FROM items i
+       WHERE i.week_id = ? AND i.category = 'hosts' AND lower(trim(i.name)) = lower(trim(?)) ORDER BY i.sort, i.id`,
+    ),
+    hostsInWeek: db.prepare(
+      `SELECT i.*, (SELECT COUNT(*) FROM rider_lines l WHERE l.item_id = i.id) AS rider_n FROM items i
+       WHERE i.week_id = ? AND i.category = 'hosts' ORDER BY i.sort, i.id`,
+    ),
+    updateHost: db.prepare('UPDATE items SET amount_cents = ?, rider_cents = ?, notes = ? WHERE id = ?'),
+    hostInRecurring: db.prepare(
+      "SELECT * FROM recurring_items WHERE org_id = ? AND category = 'hosts' AND lower(trim(name)) = lower(trim(?)) ORDER BY sort, id",
+    ),
+    hostsInRecurring: db.prepare("SELECT * FROM recurring_items WHERE org_id = ? AND category = 'hosts' ORDER BY sort, id"),
+    updateRecurringHost: db.prepare('UPDATE recurring_items SET amount_cents = ?, rider_cents = ?, notes = ? WHERE id = ?'),
     lumpsInWeek: db.prepare("SELECT amount_cents FROM items WHERE week_id = ? AND category = 'resident' AND dj = 0"),
     deleteLumpsInWeek: db.prepare("DELETE FROM items WHERE week_id = ? AND category = 'resident' AND dj = 0"),
     setItemSort: db.prepare('UPDATE items SET sort = ? WHERE id = ?'),
@@ -224,6 +261,18 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
       'UPDATE recurring_items SET category = ?, name = ?, amount_cents = ?, rider_cents = ?, notes = ? WHERE id = ?',
     ),
     deleteRecurring: db.prepare('DELETE FROM recurring_items WHERE id = ?'),
+    allocationsByWeek: db.prepare('SELECT category, amount_cents FROM week_allocations WHERE week_id = ?'),
+    saveAllocation: db.prepare(
+      'INSERT INTO week_allocations (week_id, category, amount_cents) VALUES (?, ?, ?) ON CONFLICT (week_id, category) DO UPDATE SET amount_cents = excluded.amount_cents',
+    ),
+    deleteAllocation: db.prepare('DELETE FROM week_allocations WHERE week_id = ? AND category = ?'),
+    // Every lump sum in the months, with the rates booked in its week for that category.
+    allocationWeeks: db.prepare(`
+      SELECT w.org_id, w.year, w.month, w.week_no, a.category, a.amount_cents AS allocated_cents,
+             COALESCE((SELECT SUM(i.amount_cents) FROM items i WHERE i.week_id = w.id AND i.category = a.category AND ${COUNTED_ITEM}), 0) AS spent_cents
+      FROM week_allocations a JOIN weeks w ON w.id = a.week_id
+      WHERE w.org_id IN ${inOrgs} AND (w.year * 100 + w.month) BETWEEN ? AND ?
+      ORDER BY w.year, w.month, w.week_no, w.org_id, a.category`),
     budgetPercents: db.prepare(`SELECT org_id, percent FROM budget_settings WHERE org_id IN ${inOrgs}`),
     saveBudgetPercent: db.prepare('INSERT INTO budget_settings (org_id, percent) VALUES (?, ?) ON CONFLICT (org_id) DO UPDATE SET percent = excluded.percent'),
     actualWeeksInRange: db.prepare(
@@ -380,6 +429,119 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     removeLumpSums: () => undefined,
   });
 
+  // --- Hosts and promoters: bulk import into a week or the recurring list, in the order of the file ----------
+
+  /** Where a bulk list of hosts goes: one week, or the organisation's recurring list. */
+  interface HostTarget {
+    find(name: string): Row | undefined;
+    insert(host: NewHost): void;
+    update(id: number, rateCents: number, riderCents: number, notes: string): void;
+    /** Puts these hosts first, in this order, and keeps any other hosts after them in the order they were in. */
+    reorder(firstIds: number[]): void;
+    /** The ids of the hosts, in the order they are listed. */
+    ids(): number[];
+  }
+
+  const weekHostTarget = (weekId: number): HostTarget => ({
+    find: (name) => q.hostInWeek.get(weekId, name) as Row | undefined,
+    insert: (h) => void insertItem(weekId, { category: 'hosts', name: h.name, amountCents: h.rateCents, riderCents: h.riderCents ?? 0, notes: h.notes }),
+    update: (id, rateCents, riderCents, notes) => void q.updateHost.run(rateCents, riderCents, notes, id),
+    reorder: (firstIds) => {
+      const rest = (q.hostsInWeek.all(weekId) as Row[]).map((r) => Number(r.id)).filter((id) => !firstIds.includes(id));
+      [...firstIds, ...rest].forEach((id, i) => q.setItemSort.run(i + 1, id));
+    },
+    ids: () => (q.hostsInWeek.all(weekId) as Row[]).map((r) => Number(r.id)),
+  });
+
+  const recurringHostTarget = (orgId: number): HostTarget => ({
+    find: (name) => q.hostInRecurring.get(orgId, name) as Row | undefined,
+    insert: (h) => {
+      const sort = Number((q.nextRecurringSort.get(orgId, 'hosts') as Row).s);
+      q.insertRecurring.run(orgId, 'hosts', h.name, h.rateCents, h.riderCents ?? 0, h.notes, sort, 0);
+    },
+    update: (id, rateCents, riderCents, notes) => void q.updateRecurringHost.run(rateCents, riderCents, notes, id),
+    reorder: (firstIds) => {
+      const rest = (q.hostsInRecurring.all(orgId) as Row[]).map((r) => Number(r.id)).filter((id) => !firstIds.includes(id));
+      [...firstIds, ...rest].forEach((id, i) => q.setRecurringSort.run(i + 1, id));
+    },
+    ids: () => (q.hostsInRecurring.all(orgId) as Row[]).map((r) => Number(r.id)),
+  });
+
+  /**
+   * What importing `hosts` would do. A host already there gets the new rate, and the file's rider cost when it gives one,
+   * except that a rider worked out in the rider calculator is kept, because it can only be changed there.
+   */
+  function planHosts(target: HostTarget, hosts: NewHost[]): HostImportRow[] {
+    return hosts.map((h) => {
+      const existing = target.find(h.name);
+      if (!existing) {
+        return { name: h.name, rate: h.rateCents / 100, riderCost: (h.riderCents ?? 0) / 100, notes: h.notes, status: 'new', currentRate: null, currentRider: null, riderKept: false };
+      }
+      const currentRate = Number(existing.amount_cents);
+      const currentRider = Number(existing.rider_cents);
+      const calculated = Number(existing.rider_n ?? 0) > 0;
+      const riderKept = calculated && h.riderCents !== null && h.riderCents !== currentRider;
+      const rider = calculated || h.riderCents === null ? currentRider : h.riderCents;
+      const sameNotes = h.notes === '' || h.notes === String(existing.notes ?? '');
+      return {
+        name: h.name,
+        rate: h.rateCents / 100,
+        riderCost: rider / 100,
+        notes: h.notes,
+        status: currentRate === h.rateCents && rider === currentRider && sameNotes ? 'unchanged' : 'update',
+        currentRate: currentRate / 100,
+        currentRider: currentRider / 100,
+        riderKept,
+      };
+    });
+  }
+
+  /** Whether the file would put hosts that are already listed in a different order. A host that is new does not count. */
+  function reordersHosts(target: HostTarget, hosts: NewHost[]): boolean {
+    const now = target.ids();
+    const file = hosts.map((h) => target.find(h.name)).filter((r): r is Row => r !== undefined).map((r) => Number(r.id));
+    const next = [...file, ...now.filter((id) => !file.includes(id))];
+    return next.some((id, i) => id !== now[i]);
+  }
+
+  function summariseHosts(rows: HostImportRow[], applied: boolean, reordered: boolean): HostImportResult {
+    return {
+      applied,
+      rows,
+      added: rows.filter((r) => r.status === 'new').length,
+      updated: rows.filter((r) => r.status === 'update').length,
+      unchanged: rows.filter((r) => r.status === 'unchanged').length,
+      total: rows.reduce((s, r) => s + Math.round(r.rate * 100), 0) / 100,
+      riderTotal: rows.reduce((s, r) => s + Math.round(r.riderCost * 100), 0) / 100,
+      reordered,
+      warnings: [],
+    };
+  }
+
+  function previewHostList(target: HostTarget, hosts: NewHost[]): HostImportResult {
+    return summariseHosts(planHosts(target, hosts), false, reordersHosts(target, hosts));
+  }
+
+  /** Adds the new hosts, updates the others, and puts them in the order of the file. All or nothing. */
+  function applyHosts(target: HostTarget, hosts: NewHost[]): HostImportResult {
+    const reordered = reordersHosts(target, hosts);
+    const rows = transaction(db, () => {
+      const plan = planHosts(target, hosts);
+      hosts.forEach((h, i) => {
+        const row = plan[i]!;
+        if (row.status === 'new') target.insert(h);
+        else if (row.status === 'update') {
+          // An update is only planned for a host that is already there.
+          const existing = target.find(h.name)!;
+          target.update(Number(existing.id), h.rateCents, Math.round(row.riderCost * 100), h.notes === '' ? String(existing.notes ?? '') : h.notes);
+        }
+      });
+      target.reorder(hosts.map((h) => Number(target.find(h.name)!.id)));
+      return plan;
+    });
+    return summariseHosts(rows, true, reordered);
+  }
+
   /** What importing `djs` would do: add the new ones, update the rate of the ones already there. */
   function planDjs(target: DjTarget, djs: NewDj[]): DjImportRow[] {
     return djs.map((dj) => {
@@ -412,9 +574,10 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
       const plan = planDjs(target, djs);
       djs.forEach((dj, i) => {
         const row = plan[i]!;
-        const existing = target.find(dj.name);
         if (row.status === 'new') target.insert(dj);
-        else if (row.status === 'update' && existing) {
+        else if (row.status === 'update') {
+          // An update is only planned for a DJ that is already there.
+          const existing = target.find(dj.name)!;
           target.update(Number(existing.id), dj.rateCents, dj.notes === '' ? String(existing.notes ?? '') : dj.notes);
         }
       });
@@ -443,14 +606,44 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     };
   }
 
+  /** People to pay, in the order given, in batches of PAYMENT_BATCH_SIZE, with a total for each batch and overall. */
+  function scheduleOf(week: Week, people: Item[]): PaymentSchedule {
+    const batches: PaymentSchedule['batches'] = [];
+    for (let start = 0; start < people.length; start += PAYMENT_BATCH_SIZE) {
+      const payments = people.slice(start, start + PAYMENT_BATCH_SIZE).map((d, i) => ({
+        no: start + i + 1,
+        name: d.name,
+        amount: d.amount,
+        notes: d.notes,
+      }));
+      const cents = payments.reduce((s, p) => s + Math.round(p.amount * 100), 0);
+      batches.push({ batchNo: batches.length + 1, payments, total: cents / 100 });
+    }
+    const totalCents = people.reduce((s, d) => s + Math.round(d.amount * 100), 0);
+    return {
+      weekId: week.id,
+      label: weekLabel(week.year, week.month, week.weekNo),
+      batchSize: PAYMENT_BATCH_SIZE,
+      batches,
+      count: people.length,
+      total: totalCents / 100,
+    };
+  }
+
   function findWeek(year: number, month: number, weekNo: number): Week | null {
     const row = q.weekByKey.get(writeOrg(), year, month, weekNo) as Row | undefined;
     return row ? toWeek(row) : null;
   }
 
+  function allocationsOf(weekId: number): WeekAllocations {
+    const out: WeekAllocations = { resident: null, hosts: null };
+    for (const r of q.allocationsByWeek.all(weekId) as Row[]) out[String(r.category) as AllocationKey] = Number(r.amount_cents) / 100;
+    return out;
+  }
+
   function getWeek(id: number): WeekDetail {
     const week = requireWeek(id);
-    return { ...week, items: (q.itemsByWeek.all(id) as Row[]).map(toItem) };
+    return { ...week, items: (q.itemsByWeek.all(id) as Row[]).map(toItem), allocations: allocationsOf(id) };
   }
 
   return {
@@ -657,6 +850,37 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
       return targets.map((t) => requireItem(t.id));
     },
 
+    /**
+     * Sets, changes or clears the lump sums of a week. A key that is left out is not touched; null clears it.
+     * Amounts are in rand.
+     */
+    setAllocations(weekId: number, patch: { [K in AllocationKey]?: number | null }): WeekAllocations {
+      writeOrg();
+      requireWeek(weekId);
+      transaction(db, () => {
+        for (const key of ALLOCATION_KEYS) {
+          const value = patch[key];
+          if (value === undefined) continue;
+          if (value === null) q.deleteAllocation.run(weekId, key);
+          else q.saveAllocation.run(weekId, key, Math.round(value * 100));
+        }
+      });
+      return allocationsOf(weekId);
+    },
+
+    /** Every lump sum in months fromYm..toYm (YYYYMM, inclusive), with the rates booked in its week. */
+    allocationWeeks(fromYm: number, toYm: number): AllocationWeek[] {
+      return (q.allocationWeeks.all(...ids, fromYm, toYm) as Row[]).map((r) => ({
+        orgId: Number(r.org_id),
+        year: Number(r.year),
+        month: Number(r.month),
+        weekNo: Number(r.week_no),
+        key: String(r.category) as AllocationKey,
+        allocated: Number(r.allocated_cents) / 100,
+        spent: Number(r.spent_cents) / 100,
+      }));
+    },
+
     /** The saved budget adjustment of each organisation in scope, in percent. An organisation with none is absent. */
     budgetPercents(): Map<number, number> {
       return new Map((q.budgetPercents.all(...ids) as Row[]).map((r) => [Number(r.org_id), Number(r.percent)]));
@@ -736,6 +960,28 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
       return applyDjs(weekDjTarget(weekId), djs);
     },
 
+    /** What importing a list of hosts and promoters into this week would do. Changes nothing. */
+    previewHosts(weekId: number, hosts: NewHost[]): HostImportResult {
+      writeOrg();
+      requireWeek(weekId);
+      return previewHostList(weekHostTarget(weekId), hosts);
+    },
+
+    /** Adds the hosts that are new and updates the ones already in the week, in the order of the file. All or nothing. */
+    importHosts(weekId: number, hosts: NewHost[]): HostImportResult {
+      writeOrg();
+      requireWeek(weekId);
+      return applyHosts(weekHostTarget(weekId), hosts);
+    },
+
+    previewRecurringHosts(hosts: NewHost[]): HostImportResult {
+      return previewHostList(recurringHostTarget(writeOrg()), hosts);
+    },
+
+    importRecurringHosts(hosts: NewHost[]): HostImportResult {
+      return applyHosts(recurringHostTarget(writeOrg()), hosts);
+    },
+
     /** Adds a resident DJ to the standing list, so every new week starts with them. */
     addRecurringDj(dj: NewDj): RecurringItem {
       const orgId = writeOrg();
@@ -759,28 +1005,15 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
      * Only the DJ rates are paid here: rider costs are separate lines and are not part of it.
      */
     paymentSchedule(weekId: number): PaymentSchedule {
-      const week = requireWeek(weekId);
-      const djs = (q.djsInWeek.all(weekId) as Row[]).map(toItem);
-      const batches: PaymentSchedule['batches'] = [];
-      for (let start = 0; start < djs.length; start += PAYMENT_BATCH_SIZE) {
-        const payments = djs.slice(start, start + PAYMENT_BATCH_SIZE).map((d, i) => ({
-          no: start + i + 1,
-          name: d.name,
-          amount: d.amount,
-          notes: d.notes,
-        }));
-        const cents = payments.reduce((s, p) => s + Math.round(p.amount * 100), 0);
-        batches.push({ batchNo: batches.length + 1, payments, total: cents / 100 });
-      }
-      const totalCents = djs.reduce((s, d) => s + Math.round(d.amount * 100), 0);
-      return {
-        weekId,
-        label: weekLabel(week.year, week.month, week.weekNo),
-        batchSize: PAYMENT_BATCH_SIZE,
-        batches,
-        count: djs.length,
-        total: totalCents / 100,
-      };
+      return scheduleOf(requireWeek(weekId), (q.djsInWeek.all(weekId) as Row[]).map(toItem));
+    },
+
+    /**
+     * The week's hosts and promoters, in the order they were added or imported, grouped into batches for a bulk payment.
+     * Only the rates are paid here: each booking's rider cost is separate and is not part of it.
+     */
+    hostPaymentSchedule(weekId: number): PaymentSchedule {
+      return scheduleOf(requireWeek(weekId), (q.hostsInWeek.all(weekId) as Row[]).map(toItem));
     },
 
     /** Imported actual expenditure (section totals only), for months fromYm..toYm (YYYYMM, inclusive). */

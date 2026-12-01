@@ -144,7 +144,7 @@ Routes: `/master`, `/master/reports`, `/master/actuals`, `/master/compare`, and 
 
 ### 3.3 Shared code (`shared/`)
 
-`categories.ts` defines the eight cost categories, which of them can recur, which carry a rider cost, the six **variance groups** used to compare plan with actual (`VARIANCE_GROUPS`, `groupOfCategory`), and the month helpers. `types.ts` defines the API contract. `budget.ts` holds the **budget model** arithmetic (the average week, the percentage adjustment, combining organisations) so the server's saved figures and report and the web app's figures-as-you-type are worked out by the same code. Both the web app and the server import these files, so the two sides cannot drift apart. Types are checked at build time by `npm run typecheck`.
+`categories.ts` defines the eight cost categories, which of them can recur, which carry a rider cost, the six **variance groups** used to compare plan with actual (`VARIANCE_GROUPS`, `groupOfCategory`), and the month helpers. `types.ts` defines the API contract. `allocations.ts` holds what is taken off a lump sum (the rates of the week's DJs or hosts, ignoring a lump-sum DJs line once DJs exist), so the week screen and the reports agree. `budget.ts` holds the **budget model** arithmetic (the average week, the percentage adjustment, combining organisations) so the server's saved figures and report and the web app's figures-as-you-type are worked out by the same code. Both the web app and the server import these files, so the two sides cannot drift apart. Types are checked at build time by `npm run typecheck`.
 
 ### 3.4 Scopes: how organisations are kept apart
 
@@ -256,6 +256,7 @@ erDiagram
 | `recurring_items` | The standing costs added to every new week of an organisation. Only categories that can recur are accepted. |
 | `rider_prices` | An organisation's rider price list: item and cost including VAT. The name is unique per organisation, ignoring capitals. |
 | `budget_settings` | An organisation's budget adjustment in percent (-100 to 1000). One row per organisation; no row means no adjustment. Included in backups. |
+| `week_allocations` | A lump sum set aside for a week's `resident` or `hosts` category (`week_id`, `category`, `amount_cents`). No row means none is set. Deleted with the week (`ON DELETE CASCADE`) and included in backups. |
 | `rider_lines` | The rider of one headline act or host: the items asked for, each with the **price it had when calculated** and a quantity. Deleted with its item (`ON DELETE CASCADE`), so removing a line or a week removes its rider. |
 | `actual_weeks` | One imported week of actual expenditure. **Unique per organisation, year, month and week number**, so importing a week again replaces it. `label` is the workbook tab it came from. It is separate from `weeks`: an actual week can exist with no plan. |
 | `actual_sections` | One row per section total of an imported week (`grp` is the variance group). `amount_cents` is what is used and `sheet_cents` is the subtotal printed on the sheet; they differ only when the amount was adjusted at import. **Only totals are stored, never the sheet's individual lines.** Deleted with their week (`ON DELETE CASCADE`). |
@@ -263,6 +264,8 @@ erDiagram
 **Money.** All amounts are whole cents (`amount_cents`, `rider_cents`) so totals never drift by fractions of a cent. The API accepts and returns rand with decimals, and `validate.ts` converts on the way in.
 
 **Rate and rider cost.** For headline acts and hosts, `amount_cents` is the *rate* and `rider_cents` is that booking's *rider cost*. Both are required. In reports, the rider cost of every headline act and host is added to the **Rider Costs** category, and the line's total is rate plus rider. For every other category `rider_cents` is 0.
+
+**Hosts & promoters.** A host is an `items` row in the `hosts` category (or a `recurring_items` row). The bulk import (`planHosts` / `applyHosts` in `repo.ts`, `parseHosts` in `excel.ts`) mirrors the resident DJ import: matched by name, in one transaction, in the order of the file through `sort`. It also carries the rider cost: a blank one keeps the current cost, and a rider worked out in the calculator (it has `rider_lines`) is never overwritten. The payment schedule is built by the same `scheduleOf` as the DJs', from the week's hosts, and pays rates only.
 
 **Resident DJs.** Importing DJs into a week deletes that week's lump-sum `resident` lines (the recurring Resident DJs cost that came in with the week) in the same transaction, and puts the DJs in file order through `sort`. A resident DJ is an `items` row in the `resident` category with `dj = 1`: `name` is the DJ, `amount_cents` is their rate, and `week_id` links them to the week. The same flag exists on `recurring_items`, where it marks a standing DJ that is copied into every new week as that week's own DJ. Lines with `dj = 0` are the older lump-sum Resident DJs lines, and existing data keeps `dj = 0`, so no figure changes on upgrade.
 

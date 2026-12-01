@@ -1,6 +1,10 @@
 import { buildBudgetModel, combine } from '../../shared/budget.ts';
 import { VARIANCE_GROUP_KEYS, emptyByCategory, emptyByGroup, type CategoryKey, type VarianceGroupKey } from '../../shared/categories.ts';
 import type {
+  AllocationCell,
+  AllocationPair,
+  AllocationReport,
+  AllocationRow,
   BudgetModel,
   ByCategory,
   CompareReport,
@@ -37,7 +41,7 @@ export function weekSummary(partial: Partial<WeekSummary> & { id: number }): Wee
   return { orgId: 1, year: 2026, month: 5, weekNo: 1, notes: '', byCategory: cats(), total: 0, itemCount: 0, ...partial };
 }
 export function weekDetail(partial: Partial<WeekDetail> & { id: number }): WeekDetail {
-  return { orgId: 1, year: 2026, month: 5, weekNo: 1, notes: '', items: [], ...partial };
+  return { orgId: 1, year: 2026, month: 5, weekNo: 1, notes: '', items: [], allocations: { resident: null, hosts: null }, ...partial };
 }
 
 export function summaryRow(partial: Partial<SummaryRow> & { key: string; label: string }): SummaryRow {
@@ -105,3 +109,29 @@ export const budgetModel = (
   percent = 0,
 ): BudgetModel => buildBudgetModel({ slug, name }, cats(byCategory), weeks, percent);
 export const budgetReport = (orgs: BudgetModel[] = [budgetModel()], from = '2025-07', to = '2026-06') => combine(from, to, orgs);
+
+/** A lump sum cell: `remaining` is worked out from the lump sum and what was spent. */
+export const allocationCell = (partial: Partial<AllocationCell> = {}): AllocationCell => {
+  const c = { allocated: 0, spent: 0, weeks: 0, weeksOver: 0, ...partial };
+  return { remaining: Math.round((c.allocated - c.spent) * 100) / 100, ...c };
+};
+export const allocationPair = (resident: Partial<AllocationCell> = {}, hosts: Partial<AllocationCell> = {}): AllocationPair => ({
+  resident: allocationCell(resident),
+  hosts: allocationCell(hosts),
+});
+export const allocationRow = (partial: Partial<AllocationRow> & { key: string; label: string }): AllocationRow => ({
+  year: 2026,
+  month: 5,
+  weekNo: null,
+  ...allocationPair(),
+  byOrg: {},
+  ...partial,
+});
+export const allocationReport = (partial: Partial<AllocationReport> = {}): AllocationReport => ({
+  from: '2025-07',
+  to: '2026-06',
+  groupBy: 'month',
+  rows: [],
+  totals: { ...allocationPair(), byOrg: {} },
+  ...partial,
+});

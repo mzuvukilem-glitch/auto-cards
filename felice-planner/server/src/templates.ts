@@ -375,6 +375,54 @@ async function buildResidentDjs(): Promise<Buffer> {
   return toBuffer(wb);
 }
 
+const HOST_EXAMPLES: [string, number, number, string][] = [
+  ['Example Host One', 1500, 600, ''],
+  ['Example Host Two', 1200, 0, 'no rider'],
+  ['Example Promoter Three', 2000, 850.5, 'Friday only'],
+  ['Example Host Four', 1000, 300, 'Saturday, Sunday'],
+];
+
+async function buildHosts(): Promise<Buffer> {
+  const wb = newWorkbook();
+  const ws = wb.addWorksheet('Hosts', { views: [{ state: 'frozen', ySplit: 1 }] });
+  ws.columns = [
+    { header: 'Name', key: 'name', width: 30 },
+    { header: 'Rate', key: 'rate', width: 14, style: { numFmt: MONEY } },
+    { header: 'Rider cost', key: 'rider', width: 14, style: { numFmt: MONEY } },
+    { header: 'Notes', key: 'notes', width: 48 },
+  ];
+  styleHeader(ws.getRow(1));
+  for (const [name, rate, rider, notes] of HOST_EXAMPLES) {
+    const row = ws.addRow([name, rate, rider, notes === '' ? null : notes]);
+    row.eachCell({ includeEmpty: false }, (c) => (c.fill = EXAMPLE_FILL));
+  }
+  addReadMe(
+    wb,
+    'Hosts & Promoters: import template',
+    [
+      'Use this on a week (Weekly planner > the week > Import hosts & promoters from a file) or on Recurring costs.',
+      'Hosts already in the week or list get the new rate and rider cost, new hosts are added, and nobody is removed. Use Preview first.',
+      'The hosts are listed, and paid, in the order of the file.',
+    ],
+    [
+      ['Name', 'The host or promoter. A heading of "Host" or "Promoter" also works. A host appears once: repeats in the file are skipped.'],
+      ['Rate', 'In rand. 1500, R1 500,00 and 1,500.50 are all read correctly. A heading of Fee or Amount also works.'],
+      ['Rider cost', 'Optional, in rand. Leave it blank to keep the rider cost a host already has (0 for a new host). A host whose rider is worked out in the rider calculator keeps that rider.'],
+      ['Notes', 'Optional. A heading of Reference or Comments also works.'],
+      ['Limits', 'Up to 200 hosts per file. The heading row must be within the first 10 rows.'],
+      ['CSV', 'A .csv file with the same columns also works (comma, semicolon or tab separated).'],
+    ],
+    ['Column', 'What to enter'],
+  );
+  return toBuffer(wb);
+}
+
+async function buildHostsCsv(): Promise<Buffer> {
+  const q = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  const lines = ['Name,Rate,Rider cost,Notes', ...HOST_EXAMPLES.map(([n, r, rider, notes]) => [q(n), String(r), String(rider), q(notes)].join(','))];
+  return Buffer.from('\ufeff' + lines.join('\r\n') + '\r\n', 'utf8');
+}
+
 async function buildResidentDjsCsv(): Promise<Buffer> {
   const q = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const lines = ['Name,Rate,Notes', ...DJ_EXAMPLES.map(([n, r, notes]) => [q(n), String(r), q(notes)].join(','))];
@@ -583,6 +631,22 @@ export const TEMPLATES: Template[] = [
     description: 'The same list as a CSV file.',
     type: 'text/csv; charset=utf-8',
     build: buildResidentDjsCsv,
+  },
+  {
+    id: 'hosts',
+    file: 'hosts-template.xlsx',
+    title: 'Hosts & Promoters (Excel)',
+    description: 'Name, Rate, Rider cost and Notes for each host or promoter. Used by Import hosts & promoters, on a week or on Recurring costs.',
+    type: XLSX,
+    build: buildHosts,
+  },
+  {
+    id: 'hosts-csv',
+    file: 'hosts-template.csv',
+    title: 'Hosts & Promoters (CSV)',
+    description: 'The same list as a CSV file.',
+    type: 'text/csv; charset=utf-8',
+    build: buildHostsCsv,
   },
   {
     id: 'rider-prices',

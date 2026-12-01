@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ResidentBookingsReport, SummaryReport, TopEntry } from '../../shared/types.ts';
 import { ReportsPage } from '../src/pages/Reports.tsx';
 import { MasterReportsPage } from '../src/pages/MasterReports.tsx';
-import { cats, orgTotals, summaryReport, summaryRow } from './fixtures.ts';
+import { allocationPair, allocationReport, allocationRow, cats, orgTotals, summaryReport, summaryRow } from './fixtures.ts';
 import { cells, fail, freezeToday, mockApi, renderOrgPage, renderPage, txt, zar, zar0 } from './helpers.tsx';
 
 const monthReport = (): SummaryReport =>
@@ -48,13 +48,23 @@ const bookings = (): ResidentBookingsReport => ({
   totals: { bookings: 3, paid: 2200, byMonth: { '2026-04': { bookings: 2, paid: 1300 } } },
 });
 
+const lumpSums = () =>
+  allocationReport({
+    rows: [allocationRow({ key: '2026-04', label: 'Apr 2026', ...allocationPair({ allocated: 5000, spent: 4500, weeks: 1 }, { allocated: 1000, spent: 1200, weeks: 1, weeksOver: 1 }) })],
+    totals: {
+      ...allocationPair({ allocated: 5000, spent: 4500, weeks: 1 }, { allocated: 1000, spent: 1200, weeks: 1, weeksOver: 1 }),
+      byOrg: { felice: allocationPair({ allocated: 5000, spent: 4500, weeks: 1 }, { allocated: 1000, spent: 1200, weeks: 1, weeksOver: 1 }), alur: allocationPair() },
+    },
+  });
 const orgRoutes = (extra: Record<string, unknown> = {}) => ({
+  'GET /orgs/felice/reports/allocations': lumpSums(),
   'GET /orgs/felice/reports/summary': (c: { query: Record<string, string> }) => (c.query.groupBy === 'week' ? weekReport() : monthReport()),
   'GET /orgs/felice/reports/top': top,
   'GET /orgs/felice/reports/resident-bookings': bookings(),
   ...extra,
 });
 const masterRoutes = (extra: Record<string, unknown> = {}) => ({
+  'GET /master/allocations': lumpSums(),
   'GET /master/summary': (c: { query: Record<string, string> }) => (c.query.groupBy === 'week' ? weekReport() : monthReport()),
   'GET /master/top': top,
   'GET /master/resident-bookings': bookings(),
@@ -73,6 +83,9 @@ describe('ReportsPage', () => {
     await screen.findByRole('row', { name: /DJ Max/ });
     expect(mock.of('GET', '/orgs/felice/reports/top')[0]!.query).toEqual({ from: '2025-07', to: '2026-06', category: 'headline', limit: '20' });
     expect(mock.of('GET', '/orgs/felice/reports/resident-bookings')[0]!.query).toEqual({ from: '2025-07', to: '2026-06' });
+    const lump = await screen.findByRole('region', { name: 'Lump sums: Resident DJs and Hosts & Promoters' });
+    expect(mock.of('GET', '/orgs/felice/reports/allocations')[0]!.query).toEqual({ from: '2025-07', to: '2026-06', groupBy: 'month' });
+    expect(cells(within(lump).getByRole('row', { name: /^Apr 2026/ }))).toEqual(['Apr 2026', zar(5000), zar(4500), `${zar(500)} under`, zar(1000), zar(1200), `${zar(200)} over`]);
     expect(screen.getByRole('link', { name: 'Export to Excel' }).getAttribute('href')).toBe('/api/orgs/felice/reports/export.xlsx?from=2025-07&to=2026-06&groupBy=month');
   });
 
@@ -214,6 +227,9 @@ describe('MasterReportsPage', () => {
     await screen.findByRole('row', { name: /DJ Max/ });
     expect(mock.of('GET', '/master/top')[0]!.query).toMatchObject({ category: 'headline', limit: '20' });
     expect(mock.of('GET', '/master/resident-bookings')).toHaveLength(1);
+    const lump = await screen.findByRole('region', { name: 'Lump sums: Resident DJs and Hosts & Promoters' });
+    expect(mock.of('GET', '/master/allocations')[0]!.query).toEqual({ from: '2025-07', to: '2026-06', groupBy: 'month' });
+    expect(within(lump).getByRole('heading', { name: 'By organisation' })).toBeTruthy();
   });
 
   it('charts spend by organisation', async () => {

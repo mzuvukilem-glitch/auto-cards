@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { CATEGORIES, type CategoryKey } from '../../../shared/categories.ts';
 import type { GroupBy, ResidentBookingsReport, TopEntry } from '../../../shared/types.ts';
+import { LumpSums } from '../allocation.tsx';
 import { Card, ErrorBanner, Loading, PeriodPicker, Toggle } from '../components.tsx';
 import { lastMonths, money, money0, moneyCompact, percent, useAsync } from '../lib.ts';
 import { OrgBadge, useOrg } from '../org.tsx';
@@ -127,6 +128,7 @@ export function ReportsPage() {
             </div>
           </Card>
 
+          <LumpSums from={period.from} to={period.to} groupBy={groupBy} load={(from, to, by) => api.allocations(from, to, by)} />
           <TopItems from={period.from} to={period.to} load={(from, to, category) => api.top(from, to, category, 20)} />
           <ResidentBookings from={period.from} to={period.to} load={(from, to) => api.residentBookings(from, to)} />
         </>

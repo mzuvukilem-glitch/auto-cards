@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { App } from '../src/App.tsx';
-import { budgetReport, summaryReport, varianceReport, compareReport, side } from './fixtures.ts';
+import { allocationReport, budgetReport, summaryReport, varianceReport, compareReport, side } from './fixtures.ts';
 import { ORGS, deferred, fail, freezeToday, mockApi, type MockApi } from './helpers.tsx';
 
 /** Every read a page makes when it first opens, answered with "nothing yet". */
@@ -14,6 +14,8 @@ const quiet = {
   'GET /master/summary': summaryReport(),
   'GET /master/top': [],
   'GET /master/budget': budgetReport(),
+  'GET /master/allocations': allocationReport(),
+  'GET /orgs/felice/reports/allocations': allocationReport(),
   'GET /orgs/felice/budget': budgetReport(),
   'GET /master/variance': varianceReport(),
   'GET /master/resident-bookings': { from: '', to: '', months: [], rows: [], totals: { bookings: 0, paid: 0, byMonth: {} } },
@@ -23,8 +25,9 @@ const quiet = {
   'GET /orgs/felice/reports/variance': varianceReport(),
   'GET /orgs/felice/reports/resident-bookings': { from: '', to: '', months: [], rows: [], totals: { bookings: 0, paid: 0, byMonth: {} } },
   'GET /orgs/felice/weeks': [],
-  'GET /orgs/felice/weeks/5': { id: 5, orgId: 1, year: 2026, month: 5, weekNo: 1, notes: '', items: [] },
+  'GET /orgs/felice/weeks/5': { id: 5, orgId: 1, year: 2026, month: 5, weekNo: 1, notes: '', items: [], allocations: { resident: null, hosts: null } },
   'GET /orgs/felice/weeks/5/payment-schedule': { weekId: 5, label: '', batchSize: 5, batches: [], count: 0, total: 0 },
+  'GET /orgs/felice/weeks/5/host-payment-schedule': { weekId: 5, label: '', batchSize: 5, batches: [], count: 0, total: 0 },
   'GET /orgs/felice/rider-prices': [],
   'GET /orgs/felice/recurring': [],
   'GET /orgs/felice/actuals': [],

@@ -187,6 +187,23 @@ Each organisation's price list of the items a rider is made of. Names are unique
 
 The import file has an **Item** column (or Beverage, Product, Name) and a **Cost** column (or Price, optionally "incl VAT"). Every sheet is searched until one has both, so the **Sheet1** tab of the Rider Calc workbook imports as it is. New items are added, listed items get the new cost, nothing is removed, a repeated item is skipped with a warning, and an item called `0` (the workbook's blank placeholder) is ignored. Returns `{ applied, rows: [{ name, cost, status: "new"|"update"|"unchanged", currentCost }], added, updated, unchanged, warnings }`.
 
+### Lump sums
+A lump sum set aside for a week's Resident DJs or Hosts & Promoters. The rates booked in the week for that category are taken off it. Rider costs are not counted, and a lump-sum Resident DJs line is ignored once individual DJs exist.
+
+#### `PUT /api/orgs/:org/weeks/:id/allocations`
+Body `{ "resident": 5000, "hosts": null }`, amounts in rand. A key that is left out is not changed; `null` clears that lump sum; `0` is a lump sum of nothing. Answers the week's lump sums: `{ "resident": 5000, "hosts": null }`. An amount that is not a number from 0 to 1,000,000,000 answers `400`. The week's lump sums are also in `GET /api/orgs/:org/weeks/:id` as `allocations`. They are deleted with the week and included in backups. There is no combined (master) version: lump sums are set one week of one organisation at a time.
+
+#### `GET /api/orgs/:org/reports/allocations?from=2026-01&to=2026-06&groupBy=month|week` · `GET /api/master/allocations?…`
+```json
+{ "from": "2026-01", "to": "2026-06", "groupBy": "month",
+  "rows": [ { "key": "2026-05", "label": "May 2026", "year": 2026, "month": 5, "weekNo": null,
+    "resident": { "allocated": 7000, "spent": 7000, "remaining": 0, "weeks": 2, "weeksOver": 1 },
+    "hosts": { "allocated": 1000, "spent": 1200, "remaining": -200, "weeks": 1, "weeksOver": 1 },
+    "byOrg": { "felice": { "resident": {}, "hosts": {} } } } ],
+  "totals": { "resident": {}, "hosts": {}, "byOrg": { "felice": { "resident": {}, "hosts": {} } } } }
+```
+`allocated` is the lump sums, `spent` the rates booked in the same weeks, `remaining` is `allocated - spent` (negative is over), `weeks` the weeks that have a lump sum, and `weeksOver` those where the rates came to more. **Only weeks that have a lump sum for that category are counted.** `groupBy=month` has a row for every month in the period; `week` has a row for each week that has a lump sum (the same week of both organisations is one row in the master report). The Excel exports (`reports/export.xlsx`, `master/export.xlsx`) carry the same figures on a **Lump sums** sheet.
+
 ### Resident DJs
 
 Individual DJs, each with a rate, linked to one week. **The week's Resident DJs cost is the sum of its DJs.** While a week has at least one DJ, its older lump-sum `resident` lines (`isDj: false`) are not counted in any total, report, top list or export. They are not deleted: if the DJs are removed they count again.
@@ -220,6 +237,29 @@ With `dryRun=1` nothing is saved. The response is the same either way:
 }
 ```
 `status` is `new`, `update` or `unchanged`. `lumpSum` is what the import takes out of the week (in a preview, what it would): the number of lump-sum Resident DJs lines and what they added up to. It is always `0` for the recurring list. `reordered` is `true` when the file puts DJs that are already listed in a different order, even if no rate changes. `400` for a file with no header, no DJs, or that cannot be read.
+
+### Hosts & promoters: import and payment schedule
+#### `POST /api/orgs/:org/weeks/:id/hosts/import` · `POST /api/orgs/:org/recurring/hosts/import`
+Bulk import into a week, or into the recurring list. Send an **`.xlsx` or `.csv`** file as the raw request body (up to 2 MB, up to 200 hosts). The header row needs a **Name** (or **Host**, **Promoter**) column and a **Rate** (or **Fee**, **Amount**) column; **Rider cost** (or **Rider**) and **Notes** are optional. Rates and rider costs can be written `1500`, `R1 500,50` or `1,500.50`. `?dryRun=1` previews without saving.
+
+New hosts are added and hosts already there (matched by name, ignoring capitals) get the new rate, notes (if given) and rider cost (if given). A blank rider cost keeps the current one (0 for a new host). **A host whose rider is worked out in the rider calculator keeps that rider** (`riderKept: true`), because it can only be changed there. No host is removed. The hosts are put in the order of the file, ahead of any hosts that were already there but are not in it. Repeated names and unreadable rows are skipped and reported in `warnings`. All or nothing.
+
+```json
+{
+  "applied": false,
+  "added": 1, "updated": 1, "unchanged": 0,
+  "total": 2700, "riderTotal": 600, "reordered": true,
+  "rows": [
+    { "name": "Host A", "rate": 1500, "riderCost": 600, "notes": "", "status": "new", "currentRate": null, "currentRider": null, "riderKept": false },
+    { "name": "Host B", "rate": 1200, "riderCost": 0, "notes": "", "status": "update", "currentRate": 1000, "currentRider": 0, "riderKept": false }
+  ],
+  "warnings": []
+}
+```
+`total` is the rates in the file and `riderTotal` the rider costs the bookings have after the import. `reordered` is `true` when the file puts hosts that are already listed in a different order, even if no rate changes. `400` for a file with no header, no hosts, or that cannot be read; `404` for an unknown week.
+
+#### `GET /api/orgs/:org/weeks/:id/host-payment-schedule` · `GET /api/orgs/:org/weeks/:id/host-payment-schedule.xlsx`
+The week's hosts and promoters in the order they were added or imported, in **batches of 5** for a bulk payment, in the same shape as the [resident DJ payment schedule](#get-apiorgsorgweeksidpayment-schedule). **Only the rates** are included; each booking's rider cost is separate. The `.xlsx` download has an empty **Paid** column, and answers `400` when the week has no hosts or promoters.
 
 #### `GET /api/orgs/:org/weeks/:id/payment-schedule`
 The week's DJs in the order they were added or imported (the order of the import file), in **batches of 5** for a bulk payment. Only DJ rates are included; rider costs are separate lines.
@@ -372,6 +412,8 @@ Downloads the file (`Content-Disposition: attachment`). `404` for an unknown id.
 | `planner-layout` | `planner-layout-template.xlsx` | The same endpoint: the layout of the original Weekly Planner (months and WEEK columns across the top) |
 | `resident-djs` | `resident-djs-template.xlsx` | `POST /orgs/:org/weeks/:id/resident-djs/import` and `POST /orgs/:org/recurring/resident-djs/import` |
 | `resident-djs-csv` | `resident-djs-template.csv` | The same two endpoints, as CSV |
+| `hosts` | `hosts-template.xlsx` | `POST /orgs/:org/weeks/:id/hosts/import` and `POST /orgs/:org/recurring/hosts/import` |
+| `hosts-csv` | `hosts-template.csv` | The same two endpoints, as CSV |
 | `rider-prices` | `rider-prices-template.xlsx` | `POST /orgs/:org/rider-prices/import` |
 | `actual-expenditure` | `actual-expenditure-template.xlsx` | [`POST /orgs/:org/actuals/sheets`](#post-apiorgsorgactualssheets) and `…/actuals/import`: two example weekly tabs |
 

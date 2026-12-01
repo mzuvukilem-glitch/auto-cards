@@ -15,6 +15,7 @@ import {
 import { CATEGORIES } from '../../../shared/categories.ts';
 import type { Organisation, SummaryReport, TopEntry } from '../../../shared/types.ts';
 import { api } from '../api.ts';
+import { AllocationCard } from '../allocation.tsx';
 import { BudgetCard } from '../budget.tsx';
 import { Card, ErrorBanner, Kpi, Loading, PeriodPicker } from '../components.tsx';
 import { lastMonths, money, money0, moneyCompact, percent, useAsync } from '../lib.ts';
@@ -29,15 +30,16 @@ export function MasterDashboardPage() {
   const orgs = useOrganisations();
   const [period, setPeriod] = useState(lastMonths(12));
   const { data, error, loading } = useAsync(async () => {
-    const [months, weeks, acts, hosts, variance, budget] = await Promise.all([
+    const [months, weeks, acts, hosts, variance, budget, allocations] = await Promise.all([
       api.master.summary(period.from, period.to, 'month'),
       api.master.summary(period.from, period.to, 'week'),
       api.master.top(period.from, period.to, 'headline', 10),
       api.master.top(period.from, period.to, 'hosts', 10),
       api.master.variance(period.from, period.to, 'month'),
       api.master.budget(period.from, period.to),
+      api.master.allocations(period.from, period.to, 'month'),
     ]);
-    return { months, weeks, acts, hosts, variance, budget };
+    return { months, weeks, acts, hosts, variance, budget, allocations };
   }, [period.from, period.to]);
 
   return (
@@ -73,6 +75,7 @@ export function MasterDashboardPage() {
             orgs={orgs}
           />
           <BudgetCard report={data.budget} to="/master/budget" title="Budget model (combined)" />
+          <AllocationCard report={data.allocations} orgs={orgs} to="/master/reports" title="Lump sums (combined)" />
           <MasterBody orgs={orgs} {...data} />
         </>
       )}

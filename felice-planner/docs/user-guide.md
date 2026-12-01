@@ -103,6 +103,27 @@ Each week lists its resident DJs one by one, each with a **Rate**. **The Residen
 
 **Standing DJs.** DJs you book most weeks can also go on the [Recurring costs](#4-recurring-costs) page. They are added to each new week as that week's own DJs, which you can then remove, add to or re-rate for that week without changing the standing list.
 
+### Importing hosts and promoters, and paying them
+Hosts & Promoters can be imported from a file and paid in batches, the same way as resident DJs.
+
+* **Import many hosts at once.** Under **Hosts & Promoters** on a week, use **Import hosts & promoters from a file**. The file needs a **Name** column (or **Host** or **Promoter**) and a **Rate** column. **Rider cost** and **Notes** are optional. A **template with examples** (Excel or CSV) is linked on the card. Press **Preview** to see what will happen to each host, then **Import**.
+* **What happens.** New hosts are added. Hosts already in the week get the new rate, and the new rider cost if the file gives one. A **blank rider cost keeps** the one the host has (0 for a new host). A host whose rider is **worked out in the rider calculator keeps that rider**, because it can only be changed there, and the preview says so. Nobody is removed. Repeated names and unreadable rows are skipped and listed under *things to check*.
+* **Order.** The hosts are listed in the **order of the file**, ahead of any hosts already in the week that are not in it. Importing again in another order puts them in that order (the button then reads *Apply the file's order*). A host you add by hand goes to the end.
+* **Recurring costs.** The same import is on **Recurring costs**, under Hosts & Promoters, so every new week starts with those hosts.
+* **Pay the hosts in batches.** Under the hosts, the **Hosts & promoters payment schedule** lists them in the same order, in **batches of 5**, with a total for each batch and a grand total to pay. **Download .xlsx** gives a file with one block per batch and an empty **Paid** column to tick off. Only the **rates** are paid here: each rider cost is separate, as with the resident DJs.
+
+### Lump sums for Resident DJs and Hosts & Promoters
+You can set aside a **lump sum** for a week's Resident DJs and another for its Hosts & Promoters, and see how close the bookings are to it.
+
+1. On the **Weekly planner**, open a week. Under the **Resident DJs** heading and under **Hosts & Promoters** there is a box, **Lump sum for … (R)**. Type the amount and leave the box (or press Enter). Empty the box to clear it.
+2. As you add, import, change or remove DJs or hosts, their **rates** are taken off the lump sum. You see the **lump sum**, the **rates booked** and what is **remaining**, in words: *R 500,00 under*, *R 200,00 over* or *on the lump sum*, with a bar that fills as the rates use it up.
+3. Only the **rates** count. A host's rider cost is not taken off the lump sum, and neither is a headline act. A lump-sum Resident DJs line stops counting once individual DJs exist, as it does everywhere else.
+4. The lump sum belongs to that week. It is not copied to new weeks, so set it on each week you want to track. A week with no lump sum is simply left out of the totals below, so it never looks under budget.
+
+**Dashboards.** Each company's dashboard has a **Lump sums** card for the period: for Resident DJs and for Hosts & Promoters, the lump sums set aside, the rates booked, what is left, and how many weeks went over. The master dashboard has a combined card with a row for each company.
+
+**Reports.** *Reports* has a **Lump sums: Resident DJs and Hosts & Promoters** table by month or by week (following *Group rows*), with totals. The combined *Combined reports* page adds a table by company. **Export to Excel** has a **Lump sums** sheet with the same figures.
+
 ### Rate and rider cost
 For a headline act or a host, enter their **Rate** (fee) and their **Rider cost** (drinks, food and so on). If there is no rider, type **0**. Each line shows its own total (rate plus rider). The section heading shows *Rate + Rider = total*.
 
@@ -310,7 +331,9 @@ Choose **Backup & restore** at the bottom of the sidebar (it is on every page). 
 | Load the rider price list | Company → Rider prices → Import price list (or add items one by one). |
 | Add a resident DJ to a week | Company → Weekly planner → pick the week → Resident DJs → Name and Rate → Add. |
 | Add many resident DJs at once | The week → Import resident DJs from a file → choose file → Preview → Import. |
+| Add many hosts at once, and pay them | The week → Import hosts & promoters from a file → Preview → Import; then Download .xlsx under the Hosts & promoters payment schedule. |
 | Start an import from a template | Company → Import & export (or the week's Resident DJs box) → the template link on the import card. |
+| Set a lump sum for a week's DJs or hosts | Weekly planner → open the week → Lump sum for Resident DJs / Hosts & Promoters. |
 | Model the budget up or down by a percentage | Sidebar → Budget model → enter a percentage → Save as the budget, or Download budget report. |
 | Back up everything / restore a backup | Sidebar → Backup & restore → Download backup, or choose a file under Restore from a backup. |
 | Import the week's actual spend | Company → Import & export → Import actual expenditure → choose workbook → pick the tab → Preview → Import. |

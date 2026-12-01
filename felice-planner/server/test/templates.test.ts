@@ -4,7 +4,7 @@ import { describe, test } from 'node:test';
 import ExcelJS from 'exceljs';
 import { applyAdjustments, listSheets, loadWorkbook, readSheet, summarise } from '../src/actuals.ts';
 import { openDb } from '../src/db.ts';
-import { parseResidentDjs, parseRiderPrices, parseWorkbook } from '../src/excel.ts';
+import { parseHosts, parseResidentDjs, parseRiderPrices, parseWorkbook } from '../src/excel.ts';
 import { createStores } from '../src/stores.ts';
 import { EXPENSE_TEMPLATE_TABS, PLANNER_TEMPLATE_WEEKS, TEMPLATES, templateById } from '../src/templates.ts';
 const build = async (id: string) => templateById(id)!.build();
@@ -14,7 +14,7 @@ describe('import templates', () => {
   test('there is a template for every import, and each one builds a real file', async () => {
     assert.deepEqual(
       TEMPLATES.map((t) => t.id),
-      ['planned-weeks', 'planner-layout', 'resident-djs', 'resident-djs-csv', 'rider-prices', 'actual-expenditure'],
+      ['planned-weeks', 'planner-layout', 'resident-djs', 'resident-djs-csv', 'hosts', 'hosts-csv', 'rider-prices', 'actual-expenditure'],
     );
     for (const t of TEMPLATES) {
       const file = await t.build();
@@ -110,6 +110,26 @@ describe('import templates', () => {
     assert.equal(felice.repo.importRecurringDjs(djs).added, 6);
   });
 
+  test('hosts & promoters (Excel and CSV): the same four hosts, with their rider costs and no warnings', async () => {
+    const xlsx = await parseHosts(await build('hosts'));
+    const csv = await parseHosts(await build('hosts-csv'));
+    assert.deepEqual(xlsx.warnings, []);
+    assert.deepEqual(csv.warnings, []);
+    assert.equal(xlsx.hosts.length, 4);
+    assert.deepEqual(csv.hosts, xlsx.hosts);
+    assert.deepEqual(xlsx.hosts[2], { name: 'Example Promoter Three', rateCents: cents(2000), riderCents: cents(850.5), notes: 'Friday only' });
+    assert.equal(xlsx.hosts[1]!.riderCents, 0);
+  });
+  test('hosts & promoters: the list goes onto a week and into the recurring list', async () => {
+    const felice = createStores(openDb(':memory:')).forOrg('felice')!;
+    const week = felice.repo.createWeek({ year: 2026, month: 11, weekNo: 1, notes: '' }, false);
+    const { hosts } = await parseHosts(await build('hosts'));
+    assert.equal(felice.repo.importHosts(week.id, hosts).added, 4);
+    const summary = felice.repo.weekSummaries(202611, 202611)[0]!;
+    assert.equal(summary.byCategory.hosts, 1500 + 1200 + 2000 + 1000);
+    assert.equal(summary.byCategory.rider, 600 + 0 + 850.5 + 300);
+    assert.equal(felice.repo.importRecurringHosts(hosts).added, 4);
+  });
   test('rider prices: the examples import with no warnings, and go into the price list', async () => {
     const parsed = await parseRiderPrices(await build('rider-prices'));
     assert.deepEqual(parsed.warnings, []);

@@ -61,6 +61,15 @@ CREATE TABLE IF NOT EXISTS recurring_items (
   dj           INTEGER NOT NULL DEFAULT 0 CHECK (dj IN (0, 1))
 );
 
+-- A lump sum set aside for a week's Resident DJs or Hosts & Promoters. The rates booked in the week are taken off it.
+-- No row means no lump sum is set for that category in that week.
+CREATE TABLE IF NOT EXISTS week_allocations (
+  week_id      INTEGER NOT NULL REFERENCES weeks(id) ON DELETE CASCADE,
+  category     TEXT    NOT NULL CHECK (category IN ('resident', 'hosts')),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+  PRIMARY KEY (week_id, category)
+);
+
 -- The budget adjustment of an organisation, in percent: positive raises the budget model, negative lowers it.
 -- No row means no adjustment.
 CREATE TABLE IF NOT EXISTS budget_settings (

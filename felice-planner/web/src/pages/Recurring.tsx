@@ -1,9 +1,11 @@
+import { Fragment } from 'react';
 import { CATEGORIES, RECURRING_CATEGORIES, isIgnoredLump } from '../../../shared/categories.ts';
 import type { LineItem } from '../../../shared/types.ts';
 import { Card, ErrorBanner, Loading } from '../components.tsx';
 import { CategorySection, type LineActions } from '../ItemEditor.tsx';
 import { money, useAsync } from '../lib.ts';
 import { OrgBadge, useOrg } from '../org.tsx';
+import { HostImport } from '../Hosts.tsx';
 import { ResidentDjSection, djActions } from '../ResidentDjs.tsx';
 
 export function RecurringPage() {
@@ -48,15 +50,17 @@ export function RecurringPage() {
               onImported={reload}
             />
           ) : (
-            <CategorySection
-              key={c.key}
-              actions={actions}
-              category={c.key}
-              label={c.label}
-              color={c.color}
-              items={items.filter((i) => i.category === c.key)}
-              onItemsChange={(changed) => setData([...items.filter((i) => i.category !== c.key), ...changed])}
-            />
+            <Fragment key={c.key}>
+              <CategorySection
+                actions={actions}
+                category={c.key}
+                label={c.label}
+                color={c.color}
+                items={items.filter((i) => i.category === c.key)}
+                onItemsChange={(changed) => setData([...items.filter((i) => i.category !== c.key), ...changed])}
+              />
+              {c.key === 'hosts' && <HostImport importList={(file, dryRun) => api.importRecurringHosts(file, dryRun)} onImported={reload} />}
+            </Fragment>
           ),
         )}
     </>

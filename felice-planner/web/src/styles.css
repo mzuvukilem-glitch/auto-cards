@@ -861,3 +861,76 @@ tfoot td {
   display: flex;
   gap: 0.35rem;
 }
+
+/* Lump sums for Resident DJs and Hosts & Promoters */
+.alloc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  align-items: flex-end;
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+.alloc-input {
+  min-width: 220px;
+}
+.alloc-input label {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.alloc-note {
+  margin: 0;
+  flex: 1;
+}
+.alloc-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  align-items: center;
+  flex: 1;
+}
+.alloc-meter {
+  flex-basis: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: #e5e7eb;
+  overflow: hidden;
+}
+.alloc-meter span {
+  display: block;
+  height: 100%;
+  background: #047857;
+}
+.alloc-meter.alloc-over span {
+  background: var(--danger);
+}
+.alloc-under strong,
+.alloc-under dd {
+  color: #047857;
+}
+.alloc-over strong,
+.alloc-over dd,
+td.alloc-over {
+  color: var(--danger);
+}
+.alloc-cell {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.5rem 0;
+}
+.alloc-cell > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.alloc-cell dt {
+  color: var(--muted);
+}
+.alloc-cell dd {
+  margin: 0;
+  font-weight: 600;
+}

@@ -13,9 +13,14 @@ import {
   type CategoryKey,
   type VarianceGroupKey,
 } from '../../shared/categories.ts';
+import { ALLOCATION_KEYS, emptyCell } from '../../shared/allocations.ts';
 import { buildBudgetModel, combine } from '../../shared/budget.ts';
 import type {
   ActualWeekSummary,
+  AllocationCell,
+  AllocationPair,
+  AllocationReport,
+  AllocationRow,
   BudgetReport,
   ByCategory,
   CompareReport,
@@ -397,6 +402,57 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
   }
 
   /**
+   * The lump sums set aside for Resident DJs and Hosts & Promoters against the rates booked from them, by month or by
+   * week. Only weeks that have a lump sum are counted, so a week with none does not look under budget.
+   */
+  function allocations(from: Month, to: Month, groupBy: GroupBy): AllocationReport {
+    const weeks = repo.allocationWeeks(from.ym, to.ym);
+    const pair = (): AllocationPair => ({ resident: emptyCell(), hosts: emptyCell() });
+    const add = (cell: AllocationCell, allocated: number, spent: number) => {
+      cell.allocated += allocated;
+      cell.spent += spent;
+      cell.weeks += 1;
+      if (spent > allocated) cell.weeksOver += 1;
+    };
+    const finish = (cell: AllocationCell) => {
+      cell.allocated = round2(cell.allocated);
+      cell.spent = round2(cell.spent);
+      cell.remaining = round2(cell.allocated - cell.spent);
+    };
+    function build(key: string, label: string, year: number, month: number, weekNo: number | null, inRow: typeof weeks): AllocationRow {
+      const row: AllocationRow = { key, label, year, month, weekNo, ...pair(), byOrg: Object.fromEntries(scope.map((o) => [o.slug, pair()])) };
+      for (const w of inRow) {
+        const slug = slugOf.get(w.orgId)!;
+        add(row[w.key], w.allocated, w.spent);
+        add(row.byOrg[slug]![w.key], w.allocated, w.spent);
+      }
+      for (const k of ALLOCATION_KEYS) {
+        finish(row[k]);
+        for (const o of Object.values(row.byOrg)) finish(o[k]);
+      }
+      return row;
+    }
+    let rows: AllocationRow[];
+    if (groupBy === 'week') {
+      // The same week number in different organisations is one row in the combined view.
+      const keys = new Map<string, { y: number; m: number; w: number; list: typeof weeks }>();
+      for (const w of weeks) {
+        const k = `${monthKey(w.year, w.month)}-W${w.weekNo}`;
+        if (!keys.has(k)) keys.set(k, { y: w.year, m: w.month, w: w.weekNo, list: [] });
+        keys.get(k)!.list.push(w);
+      }
+      rows = [...keys].map(([k, v]) => build(k, weekLabel(v.y, v.m, v.w, true), v.y, v.m, v.w, v.list));
+    } else {
+      rows = monthRange(from.key, to.key).map((key) => {
+        const { year, month } = parseMonthKey(key)!;
+        return build(key, monthLabel(year, month, true), year, month, null, weeks.filter((w) => w.year === year && w.month === month));
+      });
+    }
+    const { key: _k, label: _l, year: _y, month: _m, weekNo: _w, ...totals } = build('total', 'Total', 0, 0, null, weeks);
+    return { from: from.key, to: to.key, groupBy, rows, totals };
+  }
+
+  /**
    * The budget model: each organisation's average planned week and the same week moved by its saved percentage,
    * and the organisations added together. A week counts only if something is planned in it. `override` models
    * another percentage for every organisation without saving it.
@@ -411,5 +467,5 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
     return combine(from.key, to.key, orgs);
   }
 
-  return { summary, top, compareMonths, compareWeeks, periodSide, lineItems, residentBookings, variance, budget };
+  return { summary, top, compareMonths, compareWeeks, periodSide, lineItems, residentBookings, variance, budget, allocations };
 }

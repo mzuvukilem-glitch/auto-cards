@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { SUGGESTED_ITEMS, hasRiderCost, type CategoryKey } from '../../shared/categories.ts';
 import type { LineItem } from '../../shared/types.ts';
 import type { ItemInput, RiderLineInput } from './api.ts';
@@ -24,6 +24,7 @@ export function CategorySection<T extends LineItem>({
   hint,
   amountLabel,
   rider,
+  allocation,
 }: {
   actions: LineActions;
   category: CategoryKey;
@@ -36,6 +37,8 @@ export function CategorySection<T extends LineItem>({
   amountLabel?: string;
   /** When given, headline acts and hosts get a rider calculator that works out their rider cost. */
   rider?: RiderTools;
+  /** The lump sum for this category in this week, shown under the heading. */
+  allocation?: ReactNode;
 }) {
   const withRider = hasRiderCost(category);
   const amountWord = withRider ? 'Rate' : (amountLabel ?? 'Amount');
@@ -58,6 +61,7 @@ export function CategorySection<T extends LineItem>({
           {money(subtotal)}
         </span>
       </header>
+      {allocation}
       {hint && <p className="muted small">{hint}</p>}
       {suggestions.length > 0 && (
         <datalist id={listId}>
