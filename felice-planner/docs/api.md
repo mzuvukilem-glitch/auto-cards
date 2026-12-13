@@ -261,6 +261,9 @@ New hosts are added and hosts already there (matched by name, ignoring capitals)
 #### `GET /api/orgs/:org/weeks/:id/host-payment-schedule` · `GET /api/orgs/:org/weeks/:id/host-payment-schedule.xlsx`
 The week's hosts and promoters in the order they were added or imported, in **batches of 5** for a bulk payment, in the same shape as the [resident DJ payment schedule](#get-apiorgsorgweeksidpayment-schedule). **Only the rates** are included; each booking's rider cost is separate. The `.xlsx` download has an empty **Paid** column, and answers `400` when the week has no hosts or promoters.
 
+#### `GET /api/orgs/:org/months/:month/payment-schedules.xlsx` · `GET /api/orgs/:org/months/:month/host-payment-schedules.xlsx`
+Payment schedules as a workbook with **a tab per week** of the month (`:month` is `YYYY-MM`), for importing into Google Sheets (**File → Import → Upload**). The first is resident DJs only and the second hosts & promoters only, so the two are never mixed. Without `?week` every week of the month that has someone to pay gets a tab; with `?week=2` (1 to 5) only that week's tab, to add to the month's spreadsheet as the weeks go by. Each tab is the same batched schedule as the week's `.xlsx` download, with an empty **Paid** column. A month or week with nobody to pay answers a workbook with a note instead of an error. The app does not connect to Google.
+
 #### `GET /api/orgs/:org/weeks/:id/payment-schedule`
 The week's DJs in the order they were added or imported (the order of the import file), in **batches of 5** for a bulk payment. Only DJ rates are included; rider costs are separate lines.
 ```json

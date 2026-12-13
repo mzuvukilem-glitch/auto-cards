@@ -362,12 +362,56 @@ describe('PaymentSchedulePanel', () => {
   it('shows "Loading…" and then a message and no download when the week has no DJs', async () => {
     const pending = deferred<PaymentSchedule>();
     mockApi({ 'GET /orgs/felice/weeks/4/payment-schedule': () => pending.promise.then((d) => d) });
-    render(<PaymentSchedulePanel api={orgApi} weekId={4} signature="" />);
+    render(<PaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 11, weekNo: 1 }} signature="" />);
     expect(screen.getByRole('status').textContent).toBe('Loading…');
     pending.resolve(schedule(0, []));
     expect(await screen.findByText('Add resident DJs to this week to generate a schedule.')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Download .xlsx' })).toBeNull();
     expect(screen.getByText(/in batches of 5/)).toBeTruthy();
+  });
+
+  /** Records the files the page downloads (by clicking a link) and the pages it opens, instead of doing either. */
+  function watchDownloads() {
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.getAttribute('href') ?? '');
+    });
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    return { downloads, open };
+  }
+
+  it('downloads this week as a tab and opens a new Google Sheet, with a one-line hint', async () => {
+    const { downloads, open } = watchDownloads();
+    mockApi({ 'GET /orgs/felice/weeks/4/payment-schedule': schedule(0, []) });
+    const user = userEvent.setup();
+    render(<PaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 3, weekNo: 2 }} signature="" />);
+    await screen.findByText('Add resident DJs to this week to generate a schedule.');
+    expect(screen.getByText(/Week 2 of March 2026's resident DJ payment schedule as a tab called "Week 2"/)).toBeTruthy();
+    expect(txt(screen.getByText(/In Google Sheets choose/))).toBe(
+      "In Google Sheets choose File → Import → Upload and pick the file. Use the first button for the month's first week; for later weeks open that month's spreadsheet and choose Insert new sheet(s).",
+    );
+    await user.click(screen.getByRole('button', { name: 'Download Week 2 and open a new Google Sheet' }));
+    expect(downloads).toEqual(['/api/orgs/felice/months/2026-03/payment-schedules.xlsx?week=2']);
+    expect(open).toHaveBeenCalledWith('https://sheets.new', '_blank', 'noopener,noreferrer');
+    expect(document.querySelector('body > a[download]')).toBeNull();
+  });
+
+  it('for a later week, downloads the tab and opens the list of spreadsheets to pick the month from', async () => {
+    const { downloads, open } = watchDownloads();
+    mockApi({ 'GET /orgs/felice/weeks/4/payment-schedule': schedule(0, []) });
+    const user = userEvent.setup();
+    render(<PaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 3, weekNo: 3 }} signature="" />);
+    await user.click(await screen.findByRole('button', { name: 'Download Week 3 and open my Google Sheets' }));
+    expect(downloads).toEqual(['/api/orgs/felice/months/2026-03/payment-schedules.xlsx?week=3']);
+    expect(open).toHaveBeenCalledWith('https://docs.google.com/spreadsheets/', '_blank', 'noopener,noreferrer');
+  });
+
+  it('offers the whole month as one workbook, without opening anything', async () => {
+    mockApi({ 'GET /orgs/felice/weeks/4/payment-schedule': schedule(0, []) });
+    render(<PaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 3, weekNo: 2 }} signature="" />);
+    const all = await screen.findByRole('link', { name: 'Download all of March 2026' });
+    expect(all.getAttribute('href')).toBe('/api/orgs/felice/months/2026-03/payment-schedules.xlsx');
+    expect(all.hasAttribute('download')).toBe(true);
   });
 
   it('shows each batch with its total and a download link', async () => {
@@ -377,7 +421,7 @@ describe('PaymentSchedulePanel', () => {
         { batchNo: 2, total: 900, payments: [{ no: 6, name: 'DJ 6', amount: 900, notes: '' }] },
       ]),
     });
-    render(<PaymentSchedulePanel api={orgApi} weekId={4} signature="a" />);
+    render(<PaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 11, weekNo: 1 }} signature="a" />);
     expect(await screen.findByText('Batch 1 of 2')).toBeTruthy();
     expect(screen.getByText('Batch 2 of 2')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Download .xlsx' }).getAttribute('href')).toBe('/api/orgs/felice/weeks/4/payment-schedule.xlsx');
@@ -390,22 +434,22 @@ describe('PaymentSchedulePanel', () => {
     mockApi({
       'GET /orgs/felice/weeks/4/payment-schedule': schedule(1, [{ batchNo: 1, total: 900, payments: [{ no: 1, name: 'DJ 1', amount: 900, notes: '' }] }]),
     });
-    render(<PaymentSchedulePanel api={orgApi} weekId={4} signature="a" />);
+    render(<PaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 11, weekNo: 1 }} signature="a" />);
     await screen.findByText('Batch 1 of 1');
     expect(txt(document.querySelector('.week-total-line'))).toBe(`1 DJ in 1 batch. Total to pay: ${zar(900)}`);
   });
 
   it('shows the error when the schedule cannot be loaded', async () => {
     mockApi({ 'GET /orgs/felice/weeks/4/payment-schedule': fail(500, 'Schedule failed') });
-    render(<PaymentSchedulePanel api={orgApi} weekId={4} signature="" />);
+    render(<PaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 11, weekNo: 1 }} signature="" />);
     expect((await screen.findByRole('alert')).textContent).toBe('Schedule failed');
   });
 
   it('reads the schedule again when the signature changes', async () => {
     const mock = mockApi({ 'GET /orgs/felice/weeks/4/payment-schedule': schedule(0, []) });
-    const { rerender } = render(<PaymentSchedulePanel api={orgApi} weekId={4} signature="1:A:100" />);
+    const { rerender } = render(<PaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 11, weekNo: 1 }} signature="1:A:100" />);
     await screen.findByText(/Add resident DJs/);
-    rerender(<PaymentSchedulePanel api={orgApi} weekId={4} signature="1:A:200" />);
+    rerender(<PaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 11, weekNo: 1 }} signature="1:A:200" />);
     await waitFor(() => expect(mock.of('GET', '/orgs/felice/weeks/4/payment-schedule')).toHaveLength(2));
   });
 });

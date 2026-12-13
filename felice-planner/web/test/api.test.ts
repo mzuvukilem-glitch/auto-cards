@@ -169,6 +169,10 @@ describe('organisation endpoints', () => {
   it('builds download URLs without calling the server', () => {
     const mock = mockApi();
     expect(org.paymentScheduleUrl(7)).toBe('/api/orgs/felice/weeks/7/payment-schedule.xlsx');
+    expect(org.monthPaymentSchedulesUrl('2026-11')).toBe('/api/orgs/felice/months/2026-11/payment-schedules.xlsx');
+    expect(org.monthPaymentSchedulesUrl('2026-11', 3)).toBe('/api/orgs/felice/months/2026-11/payment-schedules.xlsx?week=3');
+    expect(org.monthHostPaymentSchedulesUrl('2026-11', 3)).toBe('/api/orgs/felice/months/2026-11/host-payment-schedules.xlsx?week=3');
+    expect(org.monthHostPaymentSchedulesUrl('2026-11')).toBe('/api/orgs/felice/months/2026-11/host-payment-schedules.xlsx');
     expect(org.exportUrl('2026-01', '2026-06', 'week')).toBe('/api/orgs/felice/reports/export.xlsx?from=2026-01&to=2026-06&groupBy=week');
     expect(api.master.exportUrl('2026-01', '2026-06', 'month')).toBe('/api/master/export.xlsx?from=2026-01&to=2026-06&groupBy=month');
     expect(mock.calls).toHaveLength(0);

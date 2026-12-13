@@ -265,7 +265,7 @@ function WeekEditor({ weekId, onChanged, onDeleted }: { weekId: number; onChange
               reload();
               onChanged();
             }}
-            extra={<PaymentSchedulePanel api={api} weekId={week.id} signature={djSignature} />}
+            extra={<PaymentSchedulePanel api={api} weekId={week.id} month={week} signature={djSignature} />}
             allocation={allocationFor('resident', 'Resident DJs')}
           />
         ) : (
@@ -290,7 +290,7 @@ function WeekEditor({ weekId, onChanged, onDeleted }: { weekId: number; onChange
                     onChanged();
                   }}
                 />
-                <HostPaymentSchedulePanel api={api} weekId={week.id} signature={hostSignature} />
+                <HostPaymentSchedulePanel api={api} weekId={week.id} month={week} signature={hostSignature} />
               </>
             )}
           </Fragment>

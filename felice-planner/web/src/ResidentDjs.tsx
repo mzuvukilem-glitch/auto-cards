@@ -1,5 +1,5 @@
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { PAYMENT_BATCH_SIZE } from '../../shared/categories.ts';
+import { PAYMENT_BATCH_SIZE, monthLabel } from '../../shared/categories.ts';
 import type { DjImportResult, LineItem, PaymentSchedule } from '../../shared/types.ts';
 import type { ItemInput, OrgApi } from './api.ts';
 import { Card, ErrorBanner, Loading, TemplateLink } from './components.tsx';
@@ -268,10 +268,13 @@ function DjImport({ importList, onImported }: { importList: (file: File, dryRun:
 export function PaymentSchedulePanel({
   api,
   weekId,
+  month,
   signature,
 }: {
   api: OrgApi;
   weekId: number;
+  /** Which week this is, for the Google Sheets export of its schedule. */
+  month: WeekRef;
   /** Changes whenever the week's DJs change, so the schedule is read again. */
   signature: string;
 }) {
@@ -281,6 +284,7 @@ export function PaymentSchedulePanel({
       signature={signature}
       load={() => api.paymentSchedule(weekId)}
       url={api.paymentScheduleUrl(weekId)}
+      sheets={{ week: month.weekNo, month: monthLabel(month.year, month.month), who: 'resident DJ', weekUrl: api.monthPaymentSchedulesUrl(monthKey(month), month.weekNo), monthUrl: api.monthPaymentSchedulesUrl(monthKey(month)) }}
       description={`The week's resident DJs in the order they were added or imported, in batches of ${PAYMENT_BATCH_SIZE}, for a bulk payment. Only the DJ rates are included.`}
       empty="Add resident DJs to this week to generate a schedule."
       column="DJ"
@@ -290,13 +294,14 @@ export function PaymentSchedulePanel({
 }
 
 /** The week's hosts and promoters in batches of 5 for a bulk payment, with an Excel download. */
-export function HostPaymentSchedulePanel({ api, weekId, signature }: { api: OrgApi; weekId: number; signature: string }) {
+export function HostPaymentSchedulePanel({ api, weekId, month, signature }: { api: OrgApi; weekId: number; month: WeekRef; signature: string }) {
   return (
     <SchedulePanel
       weekId={weekId}
       signature={signature}
       load={() => api.hostPaymentSchedule(weekId)}
       url={api.hostPaymentScheduleUrl(weekId)}
+      sheets={{ week: month.weekNo, month: monthLabel(month.year, month.month), who: 'host and promoter', weekUrl: api.monthHostPaymentSchedulesUrl(monthKey(month), month.weekNo), monthUrl: api.monthHostPaymentSchedulesUrl(monthKey(month)) }}
       title="Hosts & promoters payment schedule"
       description={`The week's hosts and promoters in the order they were added or imported, in batches of ${PAYMENT_BATCH_SIZE}, for a bulk payment. Only the rates are included: each rider cost is separate.`}
       empty="Add hosts or promoters to this week to generate a schedule."
@@ -306,11 +311,83 @@ export function HostPaymentSchedulePanel({ api, weekId, signature }: { api: OrgA
   );
 }
 
+/** A week of a calendar month, as the planner holds it. */
+interface WeekRef {
+  year: number;
+  month: number;
+  weekNo: number;
+}
+const monthKey = (m: WeekRef) => `${m.year}-${String(m.month).padStart(2, '0')}`;
+
+interface SheetsExportProps {
+  week: number;
+  month: string;
+  /** What is being paid, singular: "resident DJ" or "host and promoter". */
+  who: string;
+  /** A workbook with only this week's tab. */
+  weekUrl: string;
+  /** A workbook with a tab for every week of the month. */
+  monthUrl: string;
+}
+
+/** Where a new spreadsheet is started, and where the person's existing spreadsheets are listed. */
+const NEW_SHEET_URL = 'https://sheets.new';
+const MY_SHEETS_URL = 'https://docs.google.com/spreadsheets/';
+
+/**
+ * Downloads a file (by clicking a temporary link, so the browser saves it), then opens a Google Sheets page in a new tab.
+ * The app never talks to Google: the last step, File > Import > Upload, is done by hand in Google Sheets.
+ */
+function downloadAndOpen(fileUrl: string, page: string) {
+  const link = document.createElement('a');
+  link.href = fileUrl;
+  link.download = '';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.open(page, '_blank', 'noopener,noreferrer');
+}
+
+/**
+ * Schedules are made week by week: each week's schedule is downloaded as its own tab and added to that month's
+ * Google Sheet. Resident DJs and hosts & promoters each have their own, so they never share a spreadsheet.
+ */
+function SheetsExport({ week, month, who, weekUrl, monthUrl }: SheetsExportProps) {
+  return (
+    <div className="sheets-export">
+      <h3>Google Sheets</h3>
+      <p className="muted small">
+        Week {week} of {month}'s {who} payment schedule as a tab called "Week {week}". Keep one Google spreadsheet per month and add each week's tab to it.
+      </p>
+      <p className="sheets-actions">
+        <button type="button" className="primary" onClick={() => downloadAndOpen(weekUrl, NEW_SHEET_URL)}>
+          Download Week {week} and open a new Google Sheet
+        </button>
+        <button type="button" onClick={() => downloadAndOpen(weekUrl, MY_SHEETS_URL)}>
+          Download Week {week} and open my Google Sheets
+        </button>
+      </p>
+      <p className="muted small">
+        In Google Sheets choose <strong>File → Import → Upload</strong> and pick the file. Use the first button for the month's first week; for later weeks open
+        that month's spreadsheet and choose <strong>Insert new sheet(s)</strong>.
+      </p>
+      <p className="muted small">
+        Need the whole month at once?{' '}
+        <a href={monthUrl} download>
+          Download all of {month}
+        </a>
+        , with a tab for each week.
+      </p>
+    </div>
+  );
+}
+
 function SchedulePanel({
   weekId,
   signature,
   load,
   url,
+  sheets,
   title = 'Payment schedule',
   description,
   empty,
@@ -321,6 +398,7 @@ function SchedulePanel({
   signature: string;
   load: () => Promise<PaymentSchedule>;
   url: string;
+  sheets: SheetsExportProps;
   title?: string;
   description: string;
   empty: string;
@@ -342,6 +420,7 @@ function SchedulePanel({
       }
     >
       <p className="muted">{description}</p>
+      <SheetsExport {...sheets} />
       <ErrorBanner message={error} />
       {loading && !data && <Loading />}
       {data && data.count === 0 && <p className="muted">{empty}</p>}

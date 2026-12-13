@@ -1,10 +1,10 @@
 import express, { Router, type Request, type Response } from 'express';
 import { ALLOCATION_KEYS } from '../../shared/allocations.ts';
-import { categoryLabel, groupTotals, hasRiderCost, weekLabel } from '../../shared/categories.ts';
+import { categoryLabel, groupTotals, hasRiderCost, monthLabel, weekLabel } from '../../shared/categories.ts';
 import type { ActualImportPreview, CompareReport, GroupBy, ImportResult } from '../../shared/types.ts';
 import { applyAdjustments, listSheets, loadWorkbook, readSheet, summarise, toPreviewSections } from './actuals.ts';
 import { TEMPLATES, templateById } from './templates.ts';
-import { buildBudgetExport, buildExport, buildPaymentSchedule, parseHosts, parseResidentDjs, parseRiderPrices, parseWorkbook } from './excel.ts';
+import { buildBudgetExport, buildExport, buildMonthPaymentSchedules, buildPaymentSchedule, parseHosts, parseResidentDjs, parseRiderPrices, parseWorkbook } from './excel.ts';
 import type { NewDj, NewItem, NewPrice, NewRiderLine } from './repo.ts';
 import type { Backups } from './snapshot.ts';
 import type { Scope, Stores } from './stores.ts';
@@ -291,6 +291,24 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
     const stamp = `${week.year}-${String(week.month).padStart(2, '0')}-W${week.weekNo}`;
     res.type(XLSX).attachment(`${orgs[0]!.slug}_resident-dj-payments_${stamp}.xlsx`).send(file);
   });
+
+  // Payment schedules as a workbook with a tab per week, for Google Sheets (File > Import). Without ?week the whole
+  // month is one workbook; with ?week=2 only that week's tab, to add to the month's spreadsheet as the weeks go by.
+  // Resident DJs and hosts & promoters are always separate workbooks.
+  const monthSchedules = (kind: 'dj' | 'host') => async (req: Request, res: Response) => {
+    const { repo, orgs } = scopeOf(res);
+    const m = v.month(req.params.month, 'month');
+    const only = req.query.week === undefined ? null : v.int(req.query.week, 'week', 1, 5);
+    const weeks = repo
+      .weekSummaries(m.ym, m.ym)
+      .filter((w) => only === null || w.weekNo === only)
+      .map((w) => ({ weekNo: w.weekNo, schedule: kind === 'dj' ? repo.paymentSchedule(w.id) : repo.hostPaymentSchedule(w.id) }));
+    const file = await buildMonthPaymentSchedules(weeks, orgs[0]!.name, monthLabel(m.year, m.month), kind);
+    const name = kind === 'dj' ? 'resident-dj-payments' : 'host-payments';
+    res.type(XLSX).attachment(`${orgs[0]!.slug}_${name}_${m.key}${only === null ? '' : `-W${only}`}.xlsx`).send(file);
+  };
+  org.get('/months/:month/payment-schedules.xlsx', monthSchedules('dj'));
+  org.get('/months/:month/host-payment-schedules.xlsx', monthSchedules('host'));
 
   // --- Hosts & promoters: bulk import and the payment schedule ---------------
   // Upload an .xlsx or .csv as the raw request body. ?dryRun=1 previews without saving.

@@ -184,21 +184,19 @@ export async function buildExport(report: SummaryReport, lines: ExportLine[], ti
   return Buffer.from(out as ArrayBuffer);
 }
 
-/**
- * The bulk payment schedule for one week's resident DJs: one block per batch, with a subtotal for each
- * batch and a grand total. The Paid column is left empty to tick off as the payments go through.
- */
-export async function buildPaymentSchedule(schedule: PaymentSchedule, orgName: string, kind: 'dj' | 'host' = 'dj'): Promise<Buffer> {
-  const words =
-    kind === 'dj'
-      ? { title: 'resident DJ payments', plural: 'DJs', column: 'DJ', note: 'Amounts are the DJ rates.' }
-      : { title: 'hosts & promoters payments', plural: 'hosts and promoters', column: 'Host / promoter', note: 'Amounts are the host rates. Rider costs are separate.' };
-  const wb = new ExcelJS.Workbook();
-  wb.creator = 'Alur & Felice Planner';
-  wb.created = new Date();
-  const ws = wb.addWorksheet('Payment schedule', {
-    pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
-  });
+const SCHEDULE_WORDS = {
+  dj: { title: 'resident DJ payments', plural: 'DJs', column: 'DJ', note: 'Amounts are the DJ rates.' },
+  host: {
+    title: 'hosts & promoters payments',
+    plural: 'hosts and promoters',
+    column: 'Host / promoter',
+    note: 'Amounts are the host rates. Rider costs are separate.',
+  },
+};
+
+/** A sheet laid out for a payment schedule. */
+function addScheduleSheet(wb: ExcelJS.Workbook, name: string): ExcelJS.Worksheet {
+  const ws = wb.addWorksheet(name, { pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   ws.columns = [
     { key: 'batch', width: 9 },
     { key: 'no', width: 6 },
@@ -207,14 +205,18 @@ export async function buildPaymentSchedule(schedule: PaymentSchedule, orgName: s
     { key: 'notes', width: 34 },
     { key: 'paid', width: 10 },
   ];
+  return ws;
+}
 
+/** Fills a sheet with one schedule: a title, the batches with a subtotal each, and a grand total. Returns the header row. */
+function writeSchedule(ws: ExcelJS.Worksheet, schedule: PaymentSchedule, orgName: string, kind: 'dj' | 'host'): ExcelJS.Row {
+  const words = SCHEDULE_WORDS[kind];
   ws.addRow([`${orgName} ${words.title}: ${schedule.label}`]).font = { bold: true, size: 14 };
   ws.addRow([`${schedule.count} ${words.plural} in ${schedule.batches.length} batches of up to ${schedule.batchSize}. ${words.note}`]);
   ws.addRow([]);
   const header = ws.addRow(['Batch', 'No.', words.column, 'Amount', 'Notes', 'Paid']);
   header.font = { bold: true };
   header.alignment = { horizontal: 'left' };
-  ws.views = [{ state: 'frozen', ySplit: header.number }];
 
   for (const batch of schedule.batches) {
     for (const p of batch.payments) ws.addRow({ batch: batch.batchNo, no: p.no, name: p.name, amount: p.amount, notes: p.notes, paid: '' });
@@ -227,6 +229,47 @@ export async function buildPaymentSchedule(schedule: PaymentSchedule, orgName: s
   }
   const total = ws.addRow({ name: 'Total to pay', amount: schedule.total });
   total.font = { bold: true, size: 12 };
+  return header;
+}
+
+/**
+ * The bulk payment schedule for one week's resident DJs: one block per batch, with a subtotal for each
+ * batch and a grand total. The Paid column is left empty to tick off as the payments go through.
+ */
+export async function buildPaymentSchedule(schedule: PaymentSchedule, orgName: string, kind: 'dj' | 'host' = 'dj'): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Alur & Felice Planner';
+  wb.created = new Date();
+  const ws = addScheduleSheet(wb, 'Payment schedule');
+  const header = writeSchedule(ws, schedule, orgName, kind);
+  ws.views = [{ state: 'frozen', ySplit: header.number }];
+
+  const out = await wb.xlsx.writeBuffer();
+  return Buffer.from(out as ArrayBuffer);
+}
+
+/**
+ * One month's payment schedules of ONE kind (resident DJs, or hosts and promoters, never both) as one workbook
+ * with a tab per week ("Week 1", "Week 2"...), each laid out like the single-week schedule. Weeks with nobody to
+ * pay get no tab. It opens in Google Sheets through File > Import, which keeps the tabs.
+ */
+export async function buildMonthPaymentSchedules(
+  weeks: { weekNo: number; schedule: PaymentSchedule }[],
+  orgName: string,
+  monthLabel: string,
+  kind: 'dj' | 'host',
+): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Alur & Felice Planner';
+  wb.created = new Date();
+  for (const week of weeks.filter((w) => w.schedule.count > 0)) {
+    const ws = addScheduleSheet(wb, `Week ${week.weekNo}`);
+    ws.views = [{ state: 'frozen', ySplit: writeSchedule(ws, week.schedule, orgName, kind).number }];
+  }
+  if (wb.worksheets.length === 0) {
+    const who = kind === 'dj' ? 'resident DJs' : 'hosts and promoters';
+    addScheduleSheet(wb, 'No payments').addRow([`${orgName} has no ${who} booked in ${monthLabel}.`]);
+  }
 
   const out = await wb.xlsx.writeBuffer();
   return Buffer.from(out as ArrayBuffer);

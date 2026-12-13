@@ -140,6 +140,8 @@ function orgApi(slug: string) {
       request<DjImportResult>('POST', `${base}/weeks/${weekId}/resident-djs/import?${qs({ dryRun: dryRun ? 1 : 0 })}`, file),
     paymentSchedule: (weekId: number) => request<PaymentSchedule>('GET', `${base}/weeks/${weekId}/payment-schedule`),
     paymentScheduleUrl: (weekId: number) => `/api${base}/weeks/${weekId}/payment-schedule.xlsx`,
+    /** A workbook of resident DJs only, with a tab per week of the month ('YYYY-MM'), or just that week's tab. */
+    monthPaymentSchedulesUrl: (month: string, week?: number) => `/api${base}/months/${month}/payment-schedules.xlsx${week ? `?week=${week}` : ''}`,
 
     importHosts: (weekId: number, file: File, dryRun: boolean) =>
       request<HostImportResult>('POST', `${base}/weeks/${weekId}/hosts/import?${qs({ dryRun: dryRun ? 1 : 0 })}`, file),
@@ -147,6 +149,8 @@ function orgApi(slug: string) {
       request<HostImportResult>('POST', `${base}/recurring/hosts/import?${qs({ dryRun: dryRun ? 1 : 0 })}`, file),
     hostPaymentSchedule: (weekId: number) => request<PaymentSchedule>('GET', `${base}/weeks/${weekId}/host-payment-schedule`),
     hostPaymentScheduleUrl: (weekId: number) => `/api${base}/weeks/${weekId}/host-payment-schedule.xlsx`,
+    /** A workbook of hosts and promoters only, with a tab per week of the month ('YYYY-MM'), or just that week's tab. */
+    monthHostPaymentSchedulesUrl: (month: string, week?: number) => `/api${base}/months/${month}/host-payment-schedules.xlsx${week ? `?week=${week}` : ''}`,
 
     addRecurringDj: (dj: DjInput) => request<LineItem>('POST', `${base}/recurring/resident-djs`, dj),
     importRecurringDjs: (file: File, dryRun: boolean) =>

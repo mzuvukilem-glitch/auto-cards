@@ -166,11 +166,29 @@ describe('HostPaymentSchedulePanel', () => {
 
   it('says there is nothing to pay when the week has no hosts, and offers no download', async () => {
     mockApi({ 'GET /orgs/felice/weeks/4/host-payment-schedule': schedule(0, []) });
-    render(<HostPaymentSchedulePanel api={orgApi} weekId={4} signature="" />);
+    render(<HostPaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 11, weekNo: 1 }} signature="" />);
     expect(await screen.findByText('Add hosts or promoters to this week to generate a schedule.')).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Hosts & promoters payment schedule' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Download .xlsx' })).toBeNull();
     expect(screen.getByText(/each rider cost is separate/)).toBeTruthy();
+  });
+
+  it('downloads the hosts tab and opens Google Sheets, separate from the DJs', async () => {
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.getAttribute('href') ?? '');
+    });
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    mockApi({ 'GET /orgs/felice/weeks/4/host-payment-schedule': schedule(0, []) });
+    const user = userEvent.setup();
+    render(<HostPaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 11, weekNo: 3 }} signature="" />);
+    await screen.findByText('Add hosts or promoters to this week to generate a schedule.');
+    expect(screen.getByText(/Week 3 of November 2026's host and promoter payment schedule as a tab called "Week 3"/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Download Week 3 and open a new Google Sheet' }));
+    await user.click(screen.getByRole('button', { name: 'Download Week 3 and open my Google Sheets' }));
+    expect(downloads).toEqual(Array(2).fill('/api/orgs/felice/months/2026-11/host-payment-schedules.xlsx?week=3'));
+    expect(open.mock.calls.map((c) => c[0])).toEqual(['https://sheets.new', 'https://docs.google.com/spreadsheets/']);
+    expect(screen.getByRole('link', { name: 'Download all of November 2026' }).getAttribute('href')).toBe('/api/orgs/felice/months/2026-11/host-payment-schedules.xlsx');
   });
 
   it('shows each batch with its total, a download link, and the right words', async () => {
@@ -180,7 +198,7 @@ describe('HostPaymentSchedulePanel', () => {
         { batchNo: 2, total: 900, payments: [{ no: 6, name: 'Host 6', amount: 900, notes: '' }] },
       ]),
     });
-    render(<HostPaymentSchedulePanel api={orgApi} weekId={4} signature="a" />);
+    render(<HostPaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 11, weekNo: 1 }} signature="a" />);
     expect(await screen.findByText('Batch 1 of 2')).toBeTruthy();
     expect(screen.getAllByRole('columnheader', { name: 'Host / promoter' })).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'Download .xlsx' }).getAttribute('href')).toBe('/api/orgs/felice/weeks/4/host-payment-schedule.xlsx');
@@ -190,12 +208,12 @@ describe('HostPaymentSchedulePanel', () => {
 
   it('uses singular wording for one host, and shows an error', async () => {
     mockApi({ 'GET /orgs/felice/weeks/4/host-payment-schedule': schedule(1, [{ batchNo: 1, total: 900, payments: [{ no: 1, name: 'Host 1', amount: 900, notes: '' }] }]) });
-    const { unmount } = render(<HostPaymentSchedulePanel api={orgApi} weekId={4} signature="a" />);
+    const { unmount } = render(<HostPaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 11, weekNo: 1 }} signature="a" />);
     await screen.findByText('Batch 1 of 1');
     expect(txt(document.querySelector('.week-total-line'))).toBe(`1 host in 1 batch. Total to pay: ${zar(900)}`);
     unmount();
     mockApi({ 'GET /orgs/felice/weeks/4/host-payment-schedule': fail(500, 'Schedule failed') });
-    render(<HostPaymentSchedulePanel api={orgApi} weekId={4} signature="b" />);
+    render(<HostPaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 11, weekNo: 1 }} signature="b" />);
     expect((await screen.findByRole('alert')).textContent).toBe('Schedule failed');
   });
 });

@@ -131,6 +131,16 @@ Rider costs from acts and hosts are included in **Rider Costs** in every report,
 
 To work the rider cost out from the drinks and items actually asked for, use the **Calculate** button under the rider cost: see [Rider prices and the rider calculator](#rider-prices-and-the-rider-calculator).
 
+### Payment schedules in Google Sheets
+Schedules are made week by week. The Resident DJs and the Hosts & Promoters payment schedules each have a **Google Sheets** box. Keep one Google spreadsheet per month for each, and add each week's schedule to it as a tab:
+
+1. **First week of the month:** press **Download Week N and open a new Google Sheet**. The file downloads (a workbook with one tab called "Week N") and a blank Google Sheet opens in a new tab. In it choose **File → Import → Upload**, pick the file and import it.
+2. **Later weeks:** press **Download Week N and open my Google Sheets**, open that month's spreadsheet, choose **File → Import → Upload**, pick the file and choose **Insert new sheet(s)**. The week arrives as a new tab.
+
+**Download all of {Month}** gives one workbook with a tab for every week of the month, if you want it all at once. Weeks with nobody to pay get no tab.
+
+Resident DJs and hosts & promoters are always separate files, so they are never mixed. The planner never talks to Google: it only downloads the file and opens a Google page, so there is nothing to set up and no Google sign-in is stored. The last step, the import, is yours. Sign in to Google in your browser first. If the new tab does not open, your browser may have blocked the pop-up: allow it for this site (the file still downloads).
+
 ### Week notes and deleting
 * **Week notes** is a free-text box for reminders about that week.
 * **Delete week** removes the week and all its lines. You are asked to confirm, and it cannot be undone.
