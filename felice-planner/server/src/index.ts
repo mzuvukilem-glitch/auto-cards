@@ -1,5 +1,5 @@
 import { createApp } from './app.ts';
-import { dbPath, loadServerConfig, type ServerConfig } from './config.ts';
+import { backupDir, dbPath, loadServerConfig, type ServerConfig } from './config.ts';
 import { openDb } from './db.ts';
 
 function readConfig(): ServerConfig {
@@ -13,7 +13,7 @@ function readConfig(): ServerConfig {
 
 const cfg = readConfig();
 const db = openDb(dbPath());
-const server = createApp(cfg, db).listen(cfg.port, cfg.host, () => {
+const server = createApp(cfg, db, undefined, backupDir()).listen(cfg.port, cfg.host, () => {
   console.log(`Alur & Felice Planner API listening on http://${cfg.host}:${cfg.port}`);
 });
 

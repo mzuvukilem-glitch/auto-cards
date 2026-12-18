@@ -78,8 +78,12 @@ Settings live in `server/.env`. `server/.env.example` shows the format.
 | `HOST` | `127.0.0.1` | Address to listen on. Leave as is to keep the app reachable from this machine only. |
 | `DB_PATH` | `./data/planner.db` | The database file. A relative path starts in the `server/` folder, whichever folder you run the command from. An absolute path (`C:\data\planner.db`, `/var/lib/planner.db`) is used as given. |
 | `COOKIE_SECURE` | `false` | Set to `true` when the app is served over HTTPS, so the cookie is only sent over HTTPS. |
+| `BACKUP_DIR` | `./backups` | Where `npm run backup` writes, and where the data is saved before a restore. Resolved like `DB_PATH`. On a host with a volume, put it on the volume so the files survive a redeploy. |
+| `TRUST_PROXY` | `0` | How many reverse proxies are in front of the app (`0` to `10`). With `1`, the sign-in limit uses the visitor's address from `X-Forwarded-For`. Leave at `0` when nothing sits in front: any other value lets a visitor choose their own address. |
 
-The server refuses to start, and says why, when the password or secret is missing or too short.
+The server refuses to start, and says why, when the password or secret is missing or too short, or when `PORT` or `TRUST_PROXY` is not a valid number.
+
+**Health check.** `GET /api/health` answers `{"ok":true}` (or `503` with `{"ok":false}` if the database does not respond) without signing in. It returns nothing else. Hosts and uptime monitors use it. To run on the internet, see the [Railway guide](railway.md).
 
 > **A setting that already exists in your terminal or system environment wins over `server/.env`.** If you change `APP_PASSWORD` (or any other setting) in the file and nothing changes, check that the same name is not already set elsewhere.
 

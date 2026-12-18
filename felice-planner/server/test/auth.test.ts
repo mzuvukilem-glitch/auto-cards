@@ -111,19 +111,60 @@ describe('signing in', () => {
   });
 
   test('with 1000 addresses on record, expired ones are forgotten and current ones kept', () => {
-    mock.timers.enable({ apis: ['Date'], now: 5_000_000 });
+    const MIN = 60 * 1000;
+    const t0 = 5_000_000;
+    mock.timers.enable({ apis: ['Date'], now: t0 });
     const auth = createAuth(config());
     for (let i = 0; i < 5; i++) attempt(auth, 'wrong', 'blocked-ip');
-    for (let i = 0; i < 1000; i++) attempt(auth, 'wrong', `old-${i}`);
-    mock.timers.setTime(5_000_000 + 10 * 60 * 1000);
+    // 1000 addresses, 40 at a time, a new five-minute window each time so the brake across all addresses stays out of the way
+    for (let batch = 0; batch < 25; batch++) {
+      mock.timers.setTime(t0 + batch * 5 * MIN);
+      for (let i = 0; i < 40; i++) attempt(auth, 'wrong', `old-${batch * 40 + i}`);
+    }
+    mock.timers.setTime(t0 + 125 * MIN);
     for (let i = 0; i < 5; i++) attempt(auth, 'wrong', 'later-ip'); // now blocked, and recent
-    mock.timers.setTime(5_000_000 + 16 * 60 * 1000); // 'blocked-ip' and the old-n addresses are 16 minutes old, 'later-ip' is 6
+    mock.timers.setTime(t0 + 135 * MIN); // 'blocked-ip' and the old-n addresses are 15 minutes or more old, 'later-ip' is 10
     assert.equal(attempt(auth, PASSWORD, 'new-ip').status, 200); // this call prunes
     assert.equal(attempt(auth, PASSWORD, 'later-ip').status, 429, 'a recent record survives the clean-up');
     assert.equal(attempt(auth, PASSWORD, 'blocked-ip').status, 200, 'an expired record is gone');
   });
 });
-
+describe('the brake across all addresses', () => {
+  const wrongFromMany = (auth: ReturnType<typeof createAuth>, from: number, to: number) => {
+    for (let i = from; i < to; i++) assert.equal(attempt(auth, 'wrong', `10.1.${i >> 8}.${i & 255}`).status, 401, `failure ${i + 1}`);
+  };
+  test('after 50 wrong passwords from any addresses in 5 minutes, every attempt is refused, even the right password from a new address', () => {
+    mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const auth = createAuth(config());
+    wrongFromMany(auth, 0, 49);
+    assert.equal(attempt(auth, 'wrong', '10.9.9.9').status, 401, 'the 50th failure is still answered normally');
+    const blocked = attempt(auth, PASSWORD, '10.8.8.8');
+    assert.equal(blocked.status, 429);
+    assert.match((blocked.json as { error: string }).error, /Too many sign-in attempts. Try again in a few minutes/);
+    assert.equal(attempt(auth, 'wrong', '10.7.7.7').status, 429);
+  });
+  test('it lifts after 5 minutes and then counts from zero', () => {
+    mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const auth = createAuth(config());
+    wrongFromMany(auth, 0, 50);
+    assert.equal(attempt(auth, PASSWORD, '10.8.8.8').status, 429);
+    mock.timers.setTime(1_000_000 + 5 * 60 * 1000);
+    assert.equal(attempt(auth, PASSWORD, '10.8.8.8').status, 200);
+    wrongFromMany(auth, 100, 149);
+    assert.equal(attempt(auth, PASSWORD, '10.8.8.9').status, 200, '49 new failures are under the limit');
+  });
+  test('right passwords do not count towards it, and old failures drop out of the window', () => {
+    mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const auth = createAuth(config());
+    wrongFromMany(auth, 0, 40);
+    for (let i = 0; i < 100; i++) assert.equal(attempt(auth, PASSWORD, `10.2.0.${i}`).status, 200);
+    mock.timers.setTime(1_000_000 + 4 * 60 * 1000);
+    wrongFromMany(auth, 200, 210);
+    assert.equal(attempt(auth, PASSWORD, '10.8.8.8').status, 429, '50 failures inside one window');
+    mock.timers.setTime(1_000_000 + 6 * 60 * 1000);
+    assert.equal(attempt(auth, PASSWORD, '10.8.8.8').status, 200);
+  });
+});
 describe('the session cookie', () => {
   const auth = createAuth(config());
   const loginCookie = () => {

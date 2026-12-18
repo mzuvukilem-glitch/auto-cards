@@ -1,0 +1,40 @@
+name: Felice planner CI
+on:
+  pull_request:
+    paths: ['felice-planner/**', '.github/workflows/felice-planner-ci.yml']
+  push:
+    branches: [main, staging]
+    paths: ['felice-planner/**', '.github/workflows/felice-planner-ci.yml']
+permissions:
+  contents: read
+concurrency:
+  group: felice-planner-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: Typecheck and tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+    defaults:
+      run:
+        working-directory: felice-planner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: felice-planner/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      # Fails below 100% lines, branches and functions (server) and on any failing test (web too).
+      - run: npm run test:coverage
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --tag felice-planner:ci felice-planner

@@ -195,3 +195,52 @@ async function cookieOf(running: Running): Promise<string> {
   });
   return res.headers.get('set-cookie')!.split(';')[0]!;
 }
+describe('the health check', () => {
+  test('answers without signing in, says only that it is fine, and needs no header', async () => {
+    const res = await app.bare('GET', '/api/health');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, { ok: true });
+    assert.equal((await fetch(`${app.base}/api/health`, { method: 'HEAD' })).status, 200);
+  });
+  test('answers 503 when the database does not', async () => {
+    const broken = await start();
+    broken.db.close();
+    try {
+      const res = await broken.bare('GET', '/api/health');
+      assert.equal(res.status, 503);
+      assert.deepEqual(res.body, { ok: false });
+    } finally {
+      await broken.close();
+    }
+  });
+  test('everything else under /api still needs a session', async () => {
+    assert.equal((await app.bare('GET', '/api/health/more')).status, 401);
+    assert.equal((await app.bare('GET', '/api/weeks')).status, 401);
+  });
+});
+describe('behind a reverse proxy', () => {
+  const wrong = (server: Running, forwardedFor: string) =>
+    server.bare('POST', '/api/auth/login', {
+      headers: { 'content-type': 'application/json', 'x-requested-with': 'felice', 'x-forwarded-for': forwardedFor },
+      body: JSON.stringify({ password: 'nope' }),
+    });
+  test('with TRUST_PROXY=1 the sign-in limit counts each visitor, not the proxy', async () => {
+    const proxied = await start({ cfg: { trustProxy: 1 } });
+    try {
+      for (let i = 0; i < 5; i++) assert.equal((await wrong(proxied, '203.0.113.7')).status, 401);
+      assert.equal((await wrong(proxied, '203.0.113.7')).status, 429, 'that visitor is blocked');
+      assert.equal((await wrong(proxied, '198.51.100.9')).status, 401, 'another visitor is not');
+    } finally {
+      await proxied.close();
+    }
+  });
+  test('without it the forwarded address is ignored, so it cannot be used to dodge the limit', async () => {
+    const direct = await start();
+    try {
+      for (let i = 0; i < 5; i++) assert.equal((await wrong(direct, `203.0.113.${i}`)).status, 401);
+      assert.equal((await wrong(direct, '198.51.100.9')).status, 429);
+    } finally {
+      await direct.close();
+    }
+  });
+});

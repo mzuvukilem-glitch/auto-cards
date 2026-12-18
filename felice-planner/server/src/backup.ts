@@ -5,7 +5,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
-import { dbPath } from './config.ts';
+import { backupDir, dbPath } from './config.ts';
 
 const { values } = parseArgs({ options: { out: { type: 'string' } } });
 
@@ -16,7 +16,7 @@ if (!existsSync(source)) {
 }
 
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-const target = values.out ? resolve(values.out) : resolve(import.meta.dirname, '../backups', `planner-${stamp}.db`);
+const target = values.out ? resolve(values.out) : resolve(backupDir(), `planner-${stamp}.db`);
 if (existsSync(target)) {
   console.error(`${target} already exists. Choose a different name.`);
   process.exit(1);

@@ -58,6 +58,7 @@ npm run seed -- --file "../../calc/Weekly Planner - April - Dec.xlsx" --year 202
 | [Architecture](docs/architecture.md) | Developers and reviewers | Building blocks, data model, key flows, security model, design decisions, limitations. Diagram: [architecture.svg](docs/architecture.svg). |
 | [API reference](docs/api.md) | Developers | Every endpoint with request and response examples. |
 | [Operations guide](docs/operations.md) | Whoever runs it | Setup, configuration, backups and restore, upgrades, sharing safely, **moving to another machine (Windows)**, troubleshooting, project layout. |
+| [Railway guide](docs/railway.md) | Whoever deploys it | Running it on the internet from one Railway service with a volume: settings, staging checks, moving the data, backups, rollback, limits. |
 
 ## Technology
 

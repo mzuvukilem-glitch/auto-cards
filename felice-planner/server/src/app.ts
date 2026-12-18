@@ -23,6 +23,9 @@ export function createApp(cfg: ServerConfig, db: DatabaseSync, webDist: string =
 
   const app = express();
   app.disable('x-powered-by');
+  // Behind a reverse proxy (Railway, nginx) every request arrives from the proxy's address. Trusting the
+  // configured number of proxies makes req.ip the visitor's address, which the sign-in limit depends on.
+  app.set('trust proxy', cfg.trustProxy);
   // "Upgrade insecure requests" and HSTS tell browsers to use HTTPS for everything. Over plain HTTP on a
   // network address that makes the page fail to load, so they are only sent when the app is served over
   // HTTPS (COOKIE_SECURE=true). Every other protection stays on.
@@ -37,6 +40,15 @@ export function createApp(cfg: ServerConfig, db: DatabaseSync, webDist: string =
   );
   app.use(express.json({ limit: '100kb' }));
 
+  // For the host's health check and uptime monitors. No sign-in, and it says nothing except whether the database answers.
+  app.get('/api/health', (_req, res) => {
+    try {
+      db.prepare('SELECT 1').get();
+      res.json({ ok: true });
+    } catch {
+      res.status(503).json({ ok: false });
+    }
+  });
   const api = express.Router();
   api.use(requireAppHeader);
   api.post('/auth/login', auth.login);

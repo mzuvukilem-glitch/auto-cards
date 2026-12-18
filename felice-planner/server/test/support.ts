@@ -18,6 +18,7 @@ export const config = (over: Partial<ServerConfig> = {}): ServerConfig => ({
   password: PASSWORD,
   sessionSecret: SECRET,
   cookieSecure: false,
+  trustProxy: 0,
   ...over,
 });
 

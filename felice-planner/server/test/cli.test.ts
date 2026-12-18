@@ -24,7 +24,7 @@ const file = (name: string) => {
 after(() => {
   for (const p of made.reverse()) if (existsSync(p)) unlinkSync(p);
   // the folders the tests above made (empty by now), then the work folder itself
-  for (const dir of [join(work, "it's a folder"), work]) {
+  for (const dir of [join(work, "it's a folder"), join(work, 'backup-dir'), work]) {
     if (existsSync(dir) && readdirSync(dir).length === 0) rmdirSync(dir);
   }
 });
@@ -133,6 +133,18 @@ describe('npm run backup', () => {
   });
 });
 
+describe('BACKUP_DIR', () => {
+  test('npm run backup writes into the folder BACKUP_DIR names', () => {
+    const source = newDb('live4.db');
+    const folder = join(work, 'backup-dir');
+    const r = run('src/backup.ts', [], { DB_PATH: source, BACKUP_DIR: folder });
+    assert.equal(r.code, 0, r.err);
+    const created = readdirSync(folder);
+    assert.equal(created.length, 1);
+    assert.match(created[0]!, /^planner-.*\.db$/);
+    made.push(join(folder, created[0]!));
+  });
+});
 describe('npm run seed', () => {
   test('loads a planner workbook into the chosen organisation and lists the weeks', async () => {
     const db = newDb('seeded.db');

@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { isAbsolute, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { dbPath, loadServerConfig } from '../src/config.ts';
+import { backupDir, dbPath, loadServerConfig } from '../src/config.ts';
 
-const KEYS = ['DB_PATH', 'APP_PASSWORD', 'SESSION_SECRET', 'PORT', 'HOST', 'COOKIE_SECURE'] as const;
+const KEYS = ['DB_PATH', 'APP_PASSWORD', 'SESSION_SECRET', 'PORT', 'HOST', 'COOKIE_SECURE', 'TRUST_PROXY', 'BACKUP_DIR'] as const;
 let saved: Record<string, string | undefined> = {};
 beforeEach(() => {
   saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -46,6 +46,19 @@ describe('dbPath', () => {
   });
 });
 
+describe('backupDir', () => {
+  const serverDir = resolve(import.meta.dirname, '..');
+  test('defaults to server/backups', () => {
+    assert.equal(backupDir(), resolve(serverDir, 'backups'));
+  });
+  test('a relative BACKUP_DIR starts in the server folder, an absolute one is used as given', () => {
+    process.env.BACKUP_DIR = './saved';
+    assert.equal(backupDir(), resolve(serverDir, 'saved'));
+    const abs = resolve('/data/backups');
+    process.env.BACKUP_DIR = abs;
+    assert.equal(backupDir(), abs);
+  });
+});
 describe('loadServerConfig', () => {
   test('reads the settings, with local-only defaults', () => {
     good();
@@ -55,6 +68,7 @@ describe('loadServerConfig', () => {
       password: 'a-long-enough-password',
       sessionSecret: 'x'.repeat(32),
       cookieSecure: false,
+      trustProxy: 0,
     });
   });
 
@@ -86,5 +100,22 @@ describe('loadServerConfig', () => {
     }
     process.env.PORT = '65535';
     assert.equal(loadServerConfig().port, 65535);
+  });
+});
+describe('TRUST_PROXY', () => {
+  test('is the number of reverse proxies in front of the app, 0 when not set', () => {
+    good();
+    assert.equal(loadServerConfig().trustProxy, 0);
+    process.env.TRUST_PROXY = '1';
+    assert.equal(loadServerConfig().trustProxy, 1);
+    process.env.TRUST_PROXY = '10';
+    assert.equal(loadServerConfig().trustProxy, 10);
+  });
+  test('anything but a whole number from 0 to 10 is refused', () => {
+    good();
+    for (const bad of ['true', '-1', '1.5', '11', 'abc']) {
+      process.env.TRUST_PROXY = bad;
+      assert.throws(loadServerConfig, /TRUST_PROXY must be a whole number between 0 and 10/, `TRUST_PROXY=${bad}`);
+    }
   });
 });
