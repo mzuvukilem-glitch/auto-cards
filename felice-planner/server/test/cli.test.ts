@@ -74,16 +74,25 @@ describe('npm run setup', () => {
     assert.equal(readFileSync(target, 'utf8'), 'APP_PASSWORD=mine\n');
   });
 
-  test('with no argument it looks at server/.env (and leaves an existing one alone)', () => {
+  test('with no argument it uses server/.env: it makes one when there is none, and leaves an existing one alone', () => {
     const real = join(SERVER, '.env');
-    const before = existsSync(real) ? readFileSync(real, 'utf8') : null;
-    if (before === null) return; // nothing to protect: do not create the real file from a test
-    const r = run('src/setup.ts', []);
-    assert.match(r.out, /server\/\.env already exists/);
-    assert.equal(readFileSync(real, 'utf8'), before);
+    const existed = existsSync(real);
+    const before = existed ? readFileSync(real, 'utf8') : null;
+    try {
+      if (!existed) {
+        // A fresh checkout (such as the CI build) has no settings file yet. The one made here is removed again below.
+        const made = run('src/setup.ts', []);
+        assert.equal(made.code, 0, made.err);
+        assert.match(made.out, /Created server\/\.env/);
+      }
+      const again = run('src/setup.ts', []);
+      assert.match(again.out, /server\/\.env already exists/);
+      if (before !== null) assert.equal(readFileSync(real, 'utf8'), before);
+    } finally {
+      if (!existed && existsSync(real)) unlinkSync(real);
+    }
   });
 });
-
 describe('npm run backup', () => {
   test('writes a consistent copy of the database to the file asked for, creating folders and handling quotes in the name', () => {
     const source = newDb('live.db');
