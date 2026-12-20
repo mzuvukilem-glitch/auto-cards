@@ -26,7 +26,7 @@ function importResult(rows: DjImportRow[], extra: Partial<DjImportResult> = {}):
     ...extra,
   };
 }
-const row = (name: string, rate: number, status: DjImportRow['status'], currentRate: number | null = null): DjImportRow => ({ name, rate, notes: '', status, currentRate });
+const row = (name: string, rate: number, status: DjImportRow['status'], currentRate: number | null = null, slots = 1, currentSlots: number | null = currentRate === null ? null : 1): DjImportRow => ({ name, rate, notes: '', slots, status, currentRate, currentSlots });
 
 function makeActions(): LineActions & { add: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> } {
   return {
@@ -90,7 +90,7 @@ describe('ResidentDjSection', () => {
     await user.type(screen.getByLabelText('New Resident DJs name'), 'DJ Neo');
     await user.type(screen.getByLabelText('New Resident DJs rate'), '650');
     await user.click(screen.getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(actions.add).toHaveBeenCalledWith({ category: 'resident', name: 'DJ Neo', amount: 650, riderCost: undefined, notes: '' }));
+    await waitFor(() => expect(actions.add).toHaveBeenCalledWith({ category: 'resident', name: 'DJ Neo', amount: 650, riderCost: undefined, notes: '', slots: 1 }));
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     expect(onChange.mock.lastCall![0].map((i: LineItem) => i.name)).toEqual(['Old lump', 'DJ Neo']);
   });
@@ -195,7 +195,7 @@ describe('importing DJs from a file', () => {
     await waitFor(() => expect(importList).toHaveBeenCalledWith(file, true));
     const text = txt(card());
     expect(text).toContain(`Found 3 DJs with rates adding up to ${zar(2350)}: 1 new, 1 to update, 1 unchanged.`);
-    expect(txt(within(card()).getByRole('row', { name: /Alpha/ }))).toContain(`Updated (now ${zar(700)})`);
+    expect(txt(within(card()).getByRole('row', { name: /Alpha/ }))).toContain(`Updated (now ${zar(700)}, 1 slot)`);
     expect(txt(within(card()).getByRole('row', { name: /Neo/ }))).toContain('Added');
     expect(txt(within(card()).getByRole('row', { name: /Zed/ }))).toContain('No change');
     expect(within(card()).getByText('1 thing to check')).toBeTruthy();
@@ -220,7 +220,7 @@ describe('importing DJs from a file', () => {
     render(<Section initial={[]} importList={importList} />);
     await user.upload(fileInput(), xlsx());
     await user.click(previewButton());
-    expect(txt(await within(card()).findByRole('row', { name: /Neo/ }))).toContain(`Updated (now ${zar(0)})`);
+    expect(txt(await within(card()).findByRole('row', { name: /Neo/ }))).toContain(`Updated (now ${zar(0)}, 1 slot)`);
   });
 
   it('has nothing to import when every DJ is unchanged', async () => {

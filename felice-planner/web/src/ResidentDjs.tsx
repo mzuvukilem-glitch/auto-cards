@@ -8,8 +8,10 @@ import { errorMessage, money, useAsync } from './lib.ts';
 
 const RESIDENT_COLOR = '#0e7490';
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 const DJ_HINT =
-  'Add each DJ with their rate. The Resident DJs cost is the total of the DJs listed here. Each DJ can be in a week once.';
+  'Add each DJ with their rate and their slots (the nights they play in the week). The Resident DJs cost is the total of the rates listed here, whatever the slots. Each DJ can be in a week once.';
 
 /**
  * The Resident DJs part of a week, or of the recurring list: individual DJs with a rate (added by hand or
@@ -49,6 +51,7 @@ export function ResidentDjSection<T extends LineItem>({
         label="Resident DJs"
         color={RESIDENT_COLOR}
         amountLabel="Rate"
+        withSlots
         hint={DJ_HINT}
         allocation={allocation}
         items={djs}
@@ -169,8 +172,8 @@ function DjImport({ importList, onImported }: { importList: (file: File, dryRun:
   return (
     <Card title="Import resident DJs from a file">
       <p className="muted">
-        Upload an Excel (.xlsx) or CSV file with a <strong>Name</strong> column and a <strong>Rate</strong> column. A <strong>Notes</strong> column is
-        optional. DJs already listed get the new rate; new DJs are added; nobody is removed. The DJs are listed in the order of the file. When you
+        Upload an Excel (.xlsx) or CSV file with a <strong>Name</strong> column and a <strong>Rate</strong> column. <strong>Notes</strong> and <strong>Slots</strong> (the
+        nights the DJ plays, 1 to 14) columns are optional. DJs already listed get the new rate, and new slots when the file has them; new DJs are added; nobody is removed. The DJs are listed in the order of the file. When you
         import into a week, its lump-sum Resident DJs line (such as the recurring Resident DJs cost) is taken out of that week, so only the DJs make up
         the cost.
       </p>
@@ -225,6 +228,9 @@ function DjImport({ importList, onImported }: { importList: (file: File, dryRun:
                   <th scope="col" className="num">
                     Rate
                   </th>
+                  <th scope="col" className="num">
+                    Slots
+                  </th>
                   <th scope="col">What happens</th>
                 </tr>
               </thead>
@@ -233,9 +239,10 @@ function DjImport({ importList, onImported }: { importList: (file: File, dryRun:
                   <tr key={r.name}>
                     <td>{r.name}</td>
                     <td className="num">{money(r.rate)}</td>
+                    <td className="num">{r.slots}</td>
                     <td>
                       {r.status === 'new' && 'Added'}
-                      {r.status === 'update' && `Updated (now ${money(r.currentRate ?? 0)})`}
+                      {r.status === 'update' && `Updated (now ${money(r.currentRate ?? 0)}, ${plural(r.currentSlots ?? 1, 'slot')})`}
                       {r.status === 'unchanged' && 'No change'}
                     </td>
                   </tr>
@@ -472,9 +479,9 @@ function SchedulePanel({
 }
 
 /** Wraps `add` so a DJ is saved through the resident DJ endpoint, whichever list it goes into. */
-export function djActions(base: LineActions, addDj: (input: { name: string; rate: number; notes: string }) => Promise<LineItem>): LineActions {
+export function djActions(base: LineActions, addDj: (input: { name: string; rate: number; notes: string; slots?: number }) => Promise<LineItem>): LineActions {
   return {
     ...base,
-    add: (item: ItemInput) => addDj({ name: item.name, rate: item.amount, notes: item.notes }),
+    add: (item: ItemInput) => addDj({ name: item.name, rate: item.amount, notes: item.notes, slots: item.slots }),
   };
 }

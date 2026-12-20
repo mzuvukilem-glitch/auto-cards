@@ -18,6 +18,8 @@ const quiet = {
   'GET /orgs/felice/reports/allocations': allocationReport(),
   'GET /orgs/felice/budget': budgetReport(),
   'GET /master/variance': varianceReport(),
+  'GET /master/dj-slots': { from: '', to: '', rows: [], totals: { slots: 0, weeks: 0, djs: 0, byOrg: {} } },
+  'GET /orgs/felice/reports/dj-slots': { from: '', to: '', rows: [], totals: { slots: 0, weeks: 0, djs: 0, byOrg: {} } },
   'GET /master/resident-bookings': { from: '', to: '', months: [], rows: [], totals: { bookings: 0, paid: 0, byMonth: {} } },
   'GET /master/compare': compareReport({ a: side({ key: 'a', label: 'A' }), b: side({ key: 'b', label: 'B' }) }),
   'GET /orgs/felice/reports/summary': summaryReport(),

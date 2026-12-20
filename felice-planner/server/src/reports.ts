@@ -25,6 +25,9 @@ import type {
   ByCategory,
   CompareReport,
   CompareSide,
+  DjSlotsCell,
+  DjSlotsReport,
+  DjSlotsRow,
   GroupBy,
   Organisation,
   OrgTotals,
@@ -42,7 +45,13 @@ import { COUNTED_ITEM } from './db.ts';
 import type { Repo } from './repo.ts';
 
 type Row = Record<string, unknown>;
-type Month = { key: string; ym: number; year: number; month: number };
+/** One end of a period: a month, or one week of it when `weekNo` is given (then the period starts or ends in that week). */
+type Month = { key: string; ym: number; year: number; month: number; weekNo?: number | null };
+/** The sortable number (YYYYMMWW) of the first week a period starting at `m` can hold, and of the last one a period ending at `m` can hold. */
+const startKey = (m: Month) => m.ym * 100 + (m.weekNo ?? 1);
+const endKey = (m: Month) => m.ym * 100 + (m.weekNo ?? 99);
+/** The arguments that narrow the repo's range queries to the period. */
+const span = (from: Month, to: Month) => [from.ym, to.ym, from.weekNo ?? 1, to.weekNo ?? 99] as const;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -82,14 +91,14 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
     top: db.prepare(`
       SELECT MIN(i.name) AS name, SUM(i.amount_cents) AS cents, SUM(i.rider_cents) AS rider_cents, COUNT(*) AS n
       FROM items i JOIN weeks w ON w.id = i.week_id
-      WHERE i.category = ? AND w.org_id IN ${inOrgs} AND (w.year * 100 + w.month) BETWEEN ? AND ? AND ${COUNTED_ITEM}
+      WHERE i.category = ? AND w.org_id IN ${inOrgs} AND ((w.year * 100 + w.month) * 100 + w.week_no) BETWEEN ? AND ? AND ${COUNTED_ITEM}
       GROUP BY lower(trim(i.name))
       ORDER BY SUM(i.amount_cents + i.rider_cents) DESC
       LIMIT ?`),
     headliners: db.prepare(`
       SELECT i.name, i.amount_cents, i.rider_cents, w.year, w.month, w.week_no
       FROM items i JOIN weeks w ON w.id = i.week_id
-      WHERE i.category = 'headline' AND w.org_id IN ${inOrgs} AND (w.year * 100 + w.month) BETWEEN ? AND ?
+      WHERE i.category = 'headline' AND w.org_id IN ${inOrgs} AND ((w.year * 100 + w.month) * 100 + w.week_no) BETWEEN ? AND ?
       ORDER BY w.year, w.month, w.week_no, i.sort, i.id`),
     headlinersInWeek: db.prepare(`
       SELECT i.name, i.amount_cents, i.rider_cents, w.year, w.month, w.week_no
@@ -99,12 +108,17 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
     lineItems: db.prepare(`
       SELECT w.org_id, w.year, w.month, w.week_no, i.category, i.name, i.amount_cents, i.rider_cents, i.notes, i.dj
       FROM items i JOIN weeks w ON w.id = i.week_id
-      WHERE w.org_id IN ${inOrgs} AND (w.year * 100 + w.month) BETWEEN ? AND ? AND ${COUNTED_ITEM}
+      WHERE w.org_id IN ${inOrgs} AND ((w.year * 100 + w.month) * 100 + w.week_no) BETWEEN ? AND ? AND ${COUNTED_ITEM}
       ORDER BY w.org_id, w.year, w.month, w.week_no, i.category, i.sort, i.id`),
+    djSlots: db.prepare(`
+      SELECT MIN(i.name) AS name, lower(trim(i.name)) AS who, w.org_id, COUNT(*) AS weeks, SUM(i.slots) AS slots
+      FROM items i JOIN weeks w ON w.id = i.week_id
+      WHERE i.category = 'resident' AND i.dj = 1 AND w.org_id IN ${inOrgs} AND ((w.year * 100 + w.month) * 100 + w.week_no) BETWEEN ? AND ?
+      GROUP BY lower(trim(i.name)), w.org_id`),
     bookings: db.prepare(`
       SELECT MIN(i.name) AS name, lower(trim(i.name)) AS who, w.year, w.month, COUNT(*) AS n, SUM(i.amount_cents) AS cents
       FROM items i JOIN weeks w ON w.id = i.week_id
-      WHERE i.category = 'resident' AND i.dj = 1 AND w.org_id IN ${inOrgs} AND (w.year * 100 + w.month) BETWEEN ? AND ?
+      WHERE i.category = 'resident' AND i.dj = 1 AND w.org_id IN ${inOrgs} AND ((w.year * 100 + w.month) * 100 + w.week_no) BETWEEN ? AND ?
       GROUP BY lower(trim(i.name)), w.year, w.month`),
   };
 
@@ -132,7 +146,7 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
   }
 
   function summary(from: Month, to: Month, groupBy: GroupBy): SummaryReport {
-    const weeks = repo.weekSummaries(from.ym, to.ym);
+    const weeks = repo.weekSummaries(...span(from, to));
     let rows: SummaryRow[];
 
     if (groupBy === 'week') {
@@ -184,7 +198,7 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
   }
 
   function top(from: Month, to: Month, category: CategoryKey, limit: number): TopEntry[] {
-    return (q.top.all(category, ...ids, from.ym, to.ym, limit) as Row[]).map((r) => ({
+    return (q.top.all(category, ...ids, startKey(from), endKey(to), limit) as Row[]).map((r) => ({
       name: String(r.name),
       total: Number(r.cents) / 100,
       riderTotal: Number(r.rider_cents) / 100,
@@ -198,14 +212,14 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
 
   /** Everything in scope between two months, as one side of a comparison. */
   function periodSide(from: Month, to: Month, label: string, key: string): CompareSide {
-    const r = rollUp(repo.weekSummaries(from.ym, to.ym));
+    const r = rollUp(repo.weekSummaries(...span(from, to)));
     return {
       key,
       label,
       weeks: r.weeks,
       byCategory: r.byCategory,
       total: r.total,
-      headliners: toHeadliners(q.headliners.all(...ids, from.ym, to.ym) as Row[]),
+      headliners: toHeadliners(q.headliners.all(...ids, startKey(from), endKey(to)) as Row[]),
     };
   }
 
@@ -232,7 +246,7 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
   }
 
   function lineItems(from: Month, to: Month) {
-    return (q.lineItems.all(...ids, from.ym, to.ym) as Row[]).map((r) => ({
+    return (q.lineItems.all(...ids, startKey(from), endKey(to)) as Row[]).map((r) => ({
       org: nameOf.get(Number(r.org_id))!,
       year: Number(r.year),
       month: Number(r.month),
@@ -260,7 +274,7 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
     const totals: ResidentBookingsReport['totals'] = { bookings: 0, paid: 0, byMonth: {} };
     const cents = new Map<string, number>(); // "who|month" -> cents, converted once at the end
 
-    for (const r of q.bookings.all(...ids, from.ym, to.ym) as Row[]) {
+    for (const r of q.bookings.all(...ids, startKey(from), endKey(to)) as Row[]) {
       const who = String(r.who);
       const key = monthKey(Number(r.year), Number(r.month));
       const n = Number(r.n);
@@ -294,6 +308,41 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
   }
 
   /**
+   * How many slots (nights) each resident DJ played in the period, and in how many weeks, most slots first, then by name.
+   * The period can be months or a run of weeks. A DJ who plays for several organisations is one row, with the split in
+   * `byOrg`. Every organisation in scope is present in `byOrg`, even with nothing.
+   */
+  function djSlots(from: Month, to: Month): DjSlotsReport {
+    const empty = () => ({ slots: 0, weeks: 0 });
+    const emptyOrgs = () => Object.fromEntries(scope.map((o) => [o.slug, empty()])) as Record<string, DjSlotsCell>;
+    const byDj = new Map<string, DjSlotsRow>();
+    const totals: DjSlotsReport['totals'] = {
+      ...empty(),
+      djs: 0,
+      byOrg: Object.fromEntries(scope.map((o) => [o.slug, { ...empty(), djs: 0 }])),
+    };
+    for (const r of q.djSlots.all(...ids, startKey(from), endKey(to)) as Row[]) {
+      const who = String(r.who);
+      const slug = slugOf.get(Number(r.org_id))!;
+      const weeks = Number(r.weeks);
+      const slots = Number(r.slots);
+      const row = byDj.get(who) ?? { name: String(r.name), ...empty(), byOrg: emptyOrgs() };
+      byDj.set(who, row);
+      row.slots += slots;
+      row.weeks += weeks;
+      row.byOrg[slug] = { slots, weeks };
+      totals.slots += slots;
+      totals.weeks += weeks;
+      totals.byOrg[slug]!.slots += slots;
+      totals.byOrg[slug]!.weeks += weeks;
+      totals.byOrg[slug]!.djs += 1;
+    }
+    totals.djs = byDj.size;
+    const rows = [...byDj.values()].sort((a, b) => b.slots - a.slots || b.weeks - a.weeks || a.name.localeCompare(b.name));
+    return { from: from.key, to: to.key, rows, totals };
+  }
+
+  /**
    * Planned against actual spend.
    *
    * Actuals are imported as totals only, so the comparison is on totals: the whole week, and each group
@@ -301,8 +350,8 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
    * actuals are compared, so a week that has not happened yet never looks "under budget".
    */
   function variance(from: Month, to: Month, groupBy: GroupBy): VarianceReport {
-    const planned = repo.weekSummaries(from.ym, to.ym);
-    const actual = repo.actualSummaries(from.ym, to.ym);
+    const planned = repo.weekSummaries(...span(from, to));
+    const actual = repo.actualSummaries(...span(from, to));
     const weekKey = (orgId: number, y: number, m: number, w: number) => `${orgId}:${y}-${m}-${w}`;
     const plannedByWeek = new Map(planned.map((w) => [weekKey(w.orgId, w.year, w.month, w.weekNo), w]));
 
@@ -406,7 +455,7 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
    * week. Only weeks that have a lump sum are counted, so a week with none does not look under budget.
    */
   function allocations(from: Month, to: Month, groupBy: GroupBy): AllocationReport {
-    const weeks = repo.allocationWeeks(from.ym, to.ym);
+    const weeks = repo.allocationWeeks(...span(from, to));
     const pair = (): AllocationPair => ({ resident: emptyCell(), hosts: emptyCell() });
     const add = (cell: AllocationCell, allocated: number, spent: number) => {
       cell.allocated += allocated;
@@ -458,7 +507,7 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
    * another percentage for every organisation without saving it.
    */
   function budget(from: Month, to: Month, override?: number): BudgetReport {
-    const planned = repo.weekSummaries(from.ym, to.ym).filter((w) => w.total > 0);
+    const planned = repo.weekSummaries(...span(from, to)).filter((w) => w.total > 0);
     const saved = repo.budgetPercents();
     const orgs = scope.map((o) => {
       const totals = rollUp(planned.filter((w) => w.orgId === o.id));
@@ -467,5 +516,5 @@ export function createReports(db: DatabaseSync, repo: Repo, scope: readonly Orga
     return combine(from.key, to.key, orgs);
   }
 
-  return { summary, top, compareMonths, compareWeeks, periodSide, lineItems, residentBookings, variance, budget, allocations };
+  return { summary, top, compareMonths, compareWeeks, periodSide, lineItems, residentBookings, djSlots, variance, budget, allocations };
 }

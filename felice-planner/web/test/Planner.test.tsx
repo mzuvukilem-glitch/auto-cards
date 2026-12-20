@@ -279,7 +279,7 @@ describe('the week editor', () => {
     await user.type(screen.getByLabelText('New Resident DJs rate'), '650');
     await user.click(within(screen.getByRole('form', { name: 'Add a line to Resident DJs' })).getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('Batch 1 of 1')).toBeTruthy();
-    expect(mock.of('POST', '/orgs/felice/weeks/5/resident-djs')[0]!.body).toEqual({ name: 'DJ Neo', rate: 650, notes: '' });
+    expect(mock.of('POST', '/orgs/felice/weeks/5/resident-djs')[0]!.body).toEqual({ name: 'DJ Neo', rate: 650, notes: '', slots: 1 });
     expect(mock.of('GET', '/orgs/felice/weeks/5/payment-schedule')).toHaveLength(2);
     // The other lines of the week stay as they were.
     expect(screen.getByLabelText('Amount for MC')).toBeTruthy();

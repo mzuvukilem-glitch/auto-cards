@@ -10,6 +10,7 @@ import type {
   CompareMode,
   CompareReport,
   DjImportResult,
+  DjSlotsReport,
   HostImportResult,
   GroupBy,
   ImportResult,
@@ -99,6 +100,8 @@ export interface ItemInput {
   /** Required for headline acts and hosts. */
   riderCost?: number;
   notes: string;
+  /** Slots (nights) of a Resident DJ line, 1 to 14. Ignored on other lines. */
+  slots?: number;
 }
 
 /** One resident DJ and their rate. */
@@ -106,6 +109,8 @@ export interface DjInput {
   name: string;
   rate: number;
   notes: string;
+  /** Slots (nights) in the week, 1 to 14. Left out: 1. */
+  slots?: number;
 }
 
 /** Everything one organisation can do. */
@@ -158,6 +163,8 @@ function orgApi(slug: string) {
 
     residentBookings: (from: string, to: string) =>
       request<ResidentBookingsReport>('GET', `${base}/reports/resident-bookings?${qs({ from, to })}`),
+    /** How many slots each resident DJ played. `from` and `to` are months, or weeks ("2026-03-W2"). */
+    djSlots: (from: string, to: string) => request<DjSlotsReport>('GET', `${base}/reports/dj-slots?${qs({ from, to })}`),
 
     recurring: () => request<LineItem[]>('GET', `${base}/recurring`),
     addRecurring: (item: ItemInput) => request<LineItem>('POST', `${base}/recurring`, item),
@@ -216,6 +223,8 @@ const master = {
     request<TopEntry[]>('GET', `/master/top?${qs({ from, to, category, limit })}`),
   residentBookings: (from: string, to: string) =>
     request<ResidentBookingsReport>('GET', `/master/resident-bookings?${qs({ from, to })}`),
+  /** Slots played by each resident DJ across every organisation. */
+  djSlots: (from: string, to: string) => request<DjSlotsReport>('GET', `/master/dj-slots?${qs({ from, to })}`),
   /** Planned against actual spend, both organisations together. */
   variance: (from: string, to: string, groupBy: GroupBy) =>
     request<VarianceReport>('GET', `/master/variance?${qs({ from, to, groupBy })}`),

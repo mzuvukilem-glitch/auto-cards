@@ -32,6 +32,7 @@ function itemFrom(b: Body): NewItem {
     amountCents: v.money(b.amount, needsRider ? 'rate' : 'amount'),
     riderCents: needsRider ? v.money(b.riderCost, 'rider cost') : 0,
     notes: v.text(b.notes, 'notes', 1000),
+    slots: slotsFrom(b),
   };
 }
 
@@ -59,6 +60,11 @@ function riderLinesFrom(b: Body): NewRiderLine[] {
   });
 }
 
+/** The slots (nights) of a Resident DJ, 1 to 14, or undefined when the request does not give them. */
+function slotsFrom(b: Body): number | undefined {
+  return b.slots === undefined || b.slots === null || b.slots === '' ? undefined : v.int(b.slots, 'slots', 1, 14);
+}
+
 /** One resident DJ: a name and a rate (0 is allowed, for example an unpaid guest slot). */
 function djFrom(b: Body): NewDj {
   if (b.rate === undefined || b.rate === null || (typeof b.rate === 'string' && b.rate.trim() === '')) {
@@ -68,6 +74,7 @@ function djFrom(b: Body): NewDj {
     name: v.text(b.name, 'name', 200, true),
     rateCents: v.money(b.rate, 'rate'),
     notes: v.text(b.notes, 'notes', 1000),
+    slots: slotsFrom(b),
   };
 }
 
@@ -175,7 +182,7 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
   org.get('/weeks', (req, res) => {
     const { from, to } = req.query;
     const range = from || to ? v.period(from, to) : null;
-    res.json(scopeOf(res).repo.weekSummaries(range?.from.ym ?? 200001, range?.to.ym ?? 210012));
+    res.json(scopeOf(res).repo.weekSummaries(range?.from.ym ?? 200001, range?.to.ym ?? 210012, range?.from.weekNo, range?.to.weekNo));
   });
 
   org.post('/weeks', (req, res) => {
@@ -387,6 +394,10 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
     res.json(scopeOf(res).reports.residentBookings(from, to));
   });
 
+  org.get('/reports/dj-slots', (req, res) => {
+    const { from, to } = v.period(req.query.from, req.query.to);
+    res.json(scopeOf(res).reports.djSlots(from, to));
+  });
   org.get('/reports/compare', (req, res) => {
     const { reports } = scopeOf(res);
     const { mode, a, b } = req.query;
@@ -432,7 +443,7 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
   org.get('/actuals', (req, res) => {
     const { from, to } = req.query;
     const range = from || to ? v.period(from, to) : null;
-    res.json(scopeOf(res).repo.actualSummaries(range?.from.ym ?? 200001, range?.to.ym ?? 210012));
+    res.json(scopeOf(res).repo.actualSummaries(range?.from.ym ?? 200001, range?.to.ym ?? 210012, range?.from.weekNo, range?.to.weekNo));
   });
 
   org.get('/actuals/:id', (req, res) => {
@@ -587,6 +598,10 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
     res.json(scopeOf(res).reports.variance(from, to, groupBy(req.query.groupBy)));
   });
 
+  master.get('/dj-slots', (req, res) => {
+    const { from, to } = v.period(req.query.from, req.query.to);
+    res.json(scopeOf(res).reports.djSlots(from, to));
+  });
   master.get('/resident-bookings', (req, res) => {
     const { from, to } = v.period(req.query.from, req.query.to);
     res.json(scopeOf(res).reports.residentBookings(from, to));

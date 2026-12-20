@@ -527,7 +527,7 @@ export interface ParsedDjList {
 
 /**
  * Reads a list of resident DJs. The first rows must hold a header with a Name column (or "DJ") and a
- * Rate column (or "Fee" or "Amount"); Notes is optional. One DJ appears once: repeats are skipped and reported.
+ * Rate column (or "Fee" or "Amount"); Notes and Slots (nights played in the week, 1 to 14) are optional. One DJ appears once: repeats are skipped and reported.
  */
 export async function parseResidentDjs(data: Buffer): Promise<ParsedDjList> {
   const sheets = await readSheets(data);
@@ -538,17 +538,20 @@ export async function parseResidentDjs(data: Buffer): Promise<ParsedDjList> {
     let nameCol = 0;
     let rateCol = 0;
     let notesCol = 0;
+    let slotsCol = 0;
     for (let r = 1; r <= Math.min(ws.rowCount, 10) && !headerRow; r++) {
       let n = 0;
       let rate = 0;
       let notes = 0;
+      let slots = 0;
       ws.getRow(r).eachCell((cell, col) => {
         const t = cellText(cell.value).toLowerCase();
         if (/^(resident\s+)?dj(\s+name)?$|^name$/.test(t)) n ||= col;
         else if (/^(rate|fee|amount|cost|payment)$/.test(t)) rate ||= col;
         else if (/^(notes?|reference|comments?)$/.test(t)) notes ||= col;
+        else if (/^(slots?|nights?)$/.test(t)) slots ||= col;
       });
-      if (n && rate) [headerRow, nameCol, rateCol, notesCol] = [r, n, rate, notes];
+      if (n && rate) [headerRow, nameCol, rateCol, notesCol, slotsCol] = [r, n, rate, notes, slots];
     }
     if (!headerRow) continue;
 
@@ -565,6 +568,10 @@ export async function parseResidentDjs(data: Buffer): Promise<ParsedDjList> {
       if (!nameText) problems.push('name');
       else if (nameText.length > 200) problems.push('name (200 characters at most)');
       if (rate === null || rate < 0 || rate > 1_000_000_000) problems.push('rate');
+      // Slots are optional: an empty cell leaves a DJ's slots as they are (1 for a new DJ).
+      const slotsText = slotsCol ? cellText(row.getCell(slotsCol).value) : '';
+      const slots = slotsText === '' ? undefined : Number(slotsText);
+      if (slots !== undefined && !(Number.isInteger(slots) && slots >= 1 && slots <= 14)) problems.push('slots (a whole number from 1 to 14)');
       if (problems.length) {
         warn(`Row ${r} skipped: check the ${problems.join(' and ')}`);
         continue;
@@ -579,6 +586,7 @@ export async function parseResidentDjs(data: Buffer): Promise<ParsedDjList> {
         name: nameText,
         rateCents: toCents(rate!),
         notes: notesCol ? cellText(row.getCell(notesCol).value).slice(0, 1000) : '',
+        ...(slots === undefined ? {} : { slots }),
       });
     }
     if (djs.length > MAX_DJS_PER_FILE) throw new ImportError(`A file can have at most ${MAX_DJS_PER_FILE} DJs`);

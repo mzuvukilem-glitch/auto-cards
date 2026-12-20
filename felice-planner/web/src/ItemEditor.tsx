@@ -25,6 +25,7 @@ export function CategorySection<T extends LineItem>({
   amountLabel,
   rider,
   allocation,
+  withSlots = false,
 }: {
   actions: LineActions;
   category: CategoryKey;
@@ -39,6 +40,8 @@ export function CategorySection<T extends LineItem>({
   rider?: RiderTools;
   /** The lump sum for this category in this week, shown under the heading. */
   allocation?: ReactNode;
+  /** Shows a Slots column (the nights a Resident DJ plays in the week) and a field for it when adding. */
+  withSlots?: boolean;
 }) {
   const withRider = hasRiderCost(category);
   const amountWord = withRider ? 'Rate' : (amountLabel ?? 'Amount');
@@ -77,6 +80,11 @@ export function CategorySection<T extends LineItem>({
             <th scope="col" className="num">
               {amountWord} (R)
             </th>
+            {withSlots && (
+              <th scope="col" className="num">
+                Slots
+              </th>
+            )}
             {withRider && (
               <>
                 <th scope="col" className="num">
@@ -100,6 +108,7 @@ export function CategorySection<T extends LineItem>({
               item={item}
               actions={actions}
               withRider={withRider}
+              withSlots={withSlots}
               riderTools={rider}
               amountWord={amountWord}
               listId={suggestions.length ? listId : undefined}
@@ -114,6 +123,7 @@ export function CategorySection<T extends LineItem>({
         category={category}
         label={label}
         withRider={withRider}
+        withSlots={withSlots}
         riderTools={rider}
         amountWord={amountWord}
         listId={suggestions.length ? listId : undefined}
@@ -121,6 +131,15 @@ export function CategorySection<T extends LineItem>({
       />
     </section>
   );
+}
+
+/** Most slots (nights) a DJ can have in a week. */
+const MAX_SLOTS = 14;
+
+/** Parses a slots field: a whole number from 1 to 14, or null. */
+function parseSlots(text: string): number | null {
+  const n = Number(text);
+  return text.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= MAX_SLOTS ? n : null;
 }
 
 /** Parses a money field. Returns null if it is empty, not a number, or negative. */
@@ -134,6 +153,7 @@ function ItemRow({
   item,
   actions,
   withRider,
+  withSlots,
   riderTools,
   amountWord,
   listId,
@@ -143,6 +163,7 @@ function ItemRow({
   item: LineItem;
   actions: LineActions;
   withRider: boolean;
+  withSlots: boolean;
   riderTools?: RiderTools;
   amountWord: string;
   listId?: string;
@@ -153,6 +174,7 @@ function ItemRow({
   const [amount, setAmount] = useState(String(item.amount));
   const [rider, setRider] = useState(String(item.riderCost));
   const [notes, setNotes] = useState(item.notes);
+  const [slots, setSlots] = useState(String(item.slots ?? 1));
   const [error, setError] = useState<string | null>(null);
   const [calcOpen, setCalcOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
@@ -167,17 +189,31 @@ function ItemRow({
   useEffect(() => setAmount(String(item.amount)), [item.amount]);
   useEffect(() => setRider(String(item.riderCost)), [item.riderCost]);
   useEffect(() => setNotes(item.notes), [item.notes]);
+  useEffect(() => setSlots(String(item.slots ?? 1)), [item.slots]);
 
   async function save() {
     const value = parseMoney(amount);
     const riderValue = withRider ? parseMoney(rider) : 0;
-    if (name.trim() === item.name && value === item.amount && riderValue === item.riderCost && notes.trim() === item.notes) return;
+    const slotsValue = withSlots ? parseSlots(slots) : undefined;
+    if (
+      name.trim() === item.name &&
+      value === item.amount &&
+      riderValue === item.riderCost &&
+      notes.trim() === item.notes &&
+      (!withSlots || slotsValue === (item.slots ?? 1))
+    ) {
+      return;
+    }
+    if (withSlots && slotsValue === null) {
+      setError(`Slots must be a whole number from 1 to ${MAX_SLOTS}`);
+      return;
+    }
     if (!name.trim() || value === null || riderValue === null) {
       setError(withRider ? 'Enter a name, a rate and a rider cost (0 or more)' : 'Enter a name and an amount of 0 or more');
       return;
     }
     try {
-      const input: ItemInput = { category: item.category, name, amount: value, riderCost: withRider ? riderValue : undefined, notes };
+      const input: ItemInput = { category: item.category, name, amount: value, riderCost: withRider ? riderValue : undefined, notes, slots: slotsValue ?? undefined };
       onSaved(await actions.update(item.id, input));
       setError(null);
     } catch (err) {
@@ -214,6 +250,22 @@ function ItemRow({
             onBlur={save}
           />
         </td>
+        {withSlots && (
+          <td className="num">
+            <input
+              aria-label={`Slots for ${item.name}`}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={MAX_SLOTS}
+              step={1}
+              required
+              value={slots}
+              onChange={(e) => setSlots(e.target.value)}
+              onBlur={save}
+            />
+          </td>
+        )}
         {withRider && (
           <>
             <td className="num">
@@ -286,7 +338,7 @@ function ItemRow({
       )}
       {error && (
         <tr>
-          <td colSpan={withRider ? 6 : 4}>
+          <td colSpan={4 + (withRider ? 2 : 0) + (withSlots ? 1 : 0)}>
             <ErrorBanner message={error} />
           </td>
         </tr>
@@ -303,6 +355,7 @@ function AddItemForm({
   category,
   label,
   withRider,
+  withSlots,
   riderTools,
   amountWord,
   listId,
@@ -312,6 +365,7 @@ function AddItemForm({
   category: CategoryKey;
   label: string;
   withRider: boolean;
+  withSlots: boolean;
   riderTools?: RiderTools;
   amountWord: string;
   listId?: string;
@@ -320,6 +374,7 @@ function AddItemForm({
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [rider, setRider] = useState('');
+  const [slots, setSlots] = useState('1');
   const [error, setError] = useState<string | null>(null);
   // The rider items chosen for the new booking. They are saved with it once it has been added.
   const [riderLines, setRiderLines] = useState<RiderLineInput[]>([]);
@@ -330,13 +385,18 @@ function AddItemForm({
     e.preventDefault();
     const value = parseMoney(amount);
     const riderValue = calculated ? riderTotal(riderLines) : parseMoney(rider);
+    const slotsValue = withSlots ? parseSlots(slots) : undefined;
+    if (withSlots && slotsValue === null) {
+      setError(`Slots must be a whole number from 1 to ${MAX_SLOTS}`);
+      return;
+    }
     if (!name.trim() || value === null || (withRider && riderValue === null)) {
       setError(withRider ? 'Enter a name, a rate and a rider cost (enter 0 if there is no rider)' : 'Enter a name and an amount of 0 or more');
       return;
     }
     let added: LineItem;
     try {
-      added = await actions.add({ category, name, amount: value, riderCost: withRider ? riderValue! : undefined, notes: '' });
+      added = await actions.add({ category, name, amount: value, riderCost: withRider ? riderValue! : undefined, notes: '', slots: slotsValue ?? undefined });
     } catch (err) {
       setError(errorMessage(err));
       return;
@@ -353,6 +413,7 @@ function AddItemForm({
     setName('');
     setAmount('');
     setRider('');
+    setSlots('1');
     setRiderLines([]);
     setCalcOpen(false);
     setError(failure);
@@ -360,7 +421,7 @@ function AddItemForm({
 
   return (
     <>
-      <form className={withRider ? 'add-item with-rider' : 'add-item'} onSubmit={submit} aria-label={`Add a line to ${label}`}>
+      <form className={['add-item', withRider && 'with-rider', withSlots && 'with-slots'].filter(Boolean).join(' ')} onSubmit={submit} aria-label={`Add a line to ${label}`}>
         <input
           aria-label={`New ${label} name`}
           placeholder="Name"
@@ -382,6 +443,20 @@ function AddItemForm({
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
         />
+        {withSlots && (
+          <input
+            aria-label={`New ${label} slots`}
+            placeholder="Slots"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={MAX_SLOTS}
+            step={1}
+            required
+            value={slots}
+            onChange={(e) => setSlots(e.target.value)}
+          />
+        )}
         {withRider && (
           <div>
             <input

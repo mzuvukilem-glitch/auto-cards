@@ -108,7 +108,9 @@ flowchart TB
 
 | Part | Responsibility |
 |---|---|
-| `App.tsx` | Sign-in gate, sidebar with the organisation switcher, the route table. Loads the organisation list once after sign-in. |
+| `App.tsx` | Sign-in gate, sidebar with the organisation switcher, the route table. Loads the organisation list once after sign-in. On a narrow screen (`max-width: 900px`) the sidebar is an off-canvas drawer opened by a button in a top bar or by a swipe from the left edge, and closed by the page behind it, Escape, a swipe or choosing a page; on a wide screen it is fixed to the left edge. |
+| `responsive.ts` | `useMediaQuery` and `useEdgeSwipe`: the narrow-screen test and the swipe gestures that open and close the drawer (a swipe is at least 60 px sideways and mostly horizontal; opening starts within 24 px of the left edge). |
+| `djslots.tsx` | The *Resident DJ slots* card of the dashboards: slots per DJ for a period, with a column per organisation in the combined view. |
 | `org.tsx` | `OrgLayout` reads `:org` from the URL and provides `useOrg()` (the organisation, its API client, a link helper). It is keyed by the organisation, so switching company remounts the page and no state can leak across. |
 | `pages/` | One file per screen. Organisation pages use `useOrg()`. Master pages use `api.master`. |
 | `ItemEditor.tsx` | The line editor (add, edit, delete) used by both the weekly planner and the recurring-costs page. It does not know where lines are stored; it is given `add / update / remove` functions. |
@@ -132,7 +134,7 @@ Routes: `/master`, `/master/reports`, `/master/actuals`, `/master/compare`, and 
 | `db.ts` | Opens the database, creates the schema, seeds the organisations, and runs upgrades. |
 | `stores.ts` | `createStores(db)` makes one **Scope** (`{ orgs, repo, reports }`) per organisation and one combined Scope. |
 | `repo.ts` | All reads and writes of weeks, line items, recurring costs, resident DJs (add, bulk import, payment schedule), riders and rider prices, and imported actuals. Takes the list of organisations it may touch. |
-| `reports.ts` | Summaries by month or week, top spend by name, comparisons, line-item listings, resident DJ bookings per month, planned against actual (`variance`), and the budget model (`budget`). |
+| `reports.ts` | Summaries by month or week, top spend by name, comparisons, line-item listings, resident DJ bookings per month, slots per DJ for a period (`djSlots`), planned against actual (`variance`), and the budget model (`budget`). Every report takes a period whose ends may be a month or a week of a month (`YYYY-MM-W2`); SQL filters on the sortable number `(year*100+month)*100+week_no`. |
 | `excel.ts` | Builds exports and the payment schedule, and parses imports, resident DJ lists and rider price lists (ExcelJS). |
 | `templates.ts` | Builds the downloadable import templates (planned weeks, original planner layout, resident DJs as Excel and CSV, rider prices, actual expenditure) with example rows and a READ ME sheet. `GET /api/templates/:id` serves them. |
 | `actuals.ts` | Reads one tab of the weekly expense workbook: finds each section's SUBTOTAL, maps the section to a cost group, cross-checks the tab total, and applies any adjusted amounts. |
@@ -252,8 +254,8 @@ erDiagram
 |---|---|
 | `organisations` | Created on first start: Felice and Alur. To add a company, add a row to the list in `server/src/db.ts` and restart. |
 | `weeks` | `week_no` is 1 to 5 within a month. **Unique per organisation, year, month and week number**, so both companies can have "November W1". Deleting a week deletes its items (`ON DELETE CASCADE`). |
-| `items` | One cost line in a week. `category` is one of the eight keys below. |
-| `recurring_items` | The standing costs added to every new week of an organisation. Only categories that can recur are accepted. |
+| `items` | One cost line in a week. `category` is one of the eight keys below. `slots` (1 to 14, default 1) is the nights a resident DJ plays in the week; it is only used on `dj = 1` lines and never affects an amount. |
+| `recurring_items` | The standing costs added to every new week of an organisation. Only categories that can recur are accepted. A standing DJ has `slots` too, copied into each new week. |
 | `rider_prices` | An organisation's rider price list: item and cost including VAT. The name is unique per organisation, ignoring capitals. |
 | `budget_settings` | An organisation's budget adjustment in percent (-100 to 1000). One row per organisation; no row means no adjustment. Included in backups. |
 | `week_allocations` | A lump sum set aside for a week's `resident` or `hosts` category (`week_id`, `category`, `amount_cents`). No row means none is set. Deleted with the week (`ON DELETE CASCADE`) and included in backups. |

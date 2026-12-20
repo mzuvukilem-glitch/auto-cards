@@ -13,7 +13,24 @@ export const percent = (n: number) => `${(n * 100).toFixed(1)}%`;
 export interface Period {
   from: string;
   to: string;
+  /** With `toWeek`: the period runs from this week (1 to 5) of the `from` month to the `toWeek` week of the `to` month. */
+  fromWeek?: number;
+  toWeek?: number;
 }
+
+/** True when the period is a run of weeks rather than whole months. */
+export const isWeekly = (p: Period) => p.fromWeek !== undefined && p.toWeek !== undefined;
+
+/** The period as the reports take it: "YYYY-MM", or "YYYY-MM-W2" at an end that names a week. */
+export function periodArgs(p: Period): { from: string; to: string } {
+  return isWeekly(p) ? { from: `${p.from}-W${p.fromWeek}`, to: `${p.to}-W${p.toWeek}` } : { from: p.from, to: p.to };
+}
+
+/** The whole of the period's last month, as weeks: a starting point for choosing weeks. */
+export const toWeekly = (p: Period): Period => ({ from: p.to, to: p.to, fromWeek: 1, toWeek: 5 });
+
+/** The months the period touches, without the weeks. */
+export const toMonthly = (p: Period): Period => ({ from: p.from, to: p.to });
 
 export function currentMonthKey(): string {
   const d = new Date();

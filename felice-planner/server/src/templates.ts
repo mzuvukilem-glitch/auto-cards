@@ -334,13 +334,13 @@ async function buildPlannerLayout(): Promise<Buffer> {
 // 3. Resident DJs (a week's list, or the recurring list)
 // ---------------------------------------------------------------------------
 
-const DJ_EXAMPLES: [string, number | string, string][] = [
-  ['Example DJ One', 1500, 'Friday and Saturday'],
-  ['Example DJ Two', 1200, ''],
-  ['Example DJ Three', 1000, 'The rate can also be typed as R1 000,00'],
-  ['Example DJ Four', 1000, ''],
-  ['Example DJ Five', 800, ''],
-  ['Example DJ Six', 800, ''],
+const DJ_EXAMPLES: [string, number | string, string, number][] = [
+  ['Example DJ One', 1500, 'Friday and Saturday', 2],
+  ['Example DJ Two', 1200, '', 1],
+  ['Example DJ Three', 1000, 'The rate can also be typed as R1 000,00', 1],
+  ['Example DJ Four', 1000, '', 1],
+  ['Example DJ Five', 800, '', 1],
+  ['Example DJ Six', 800, '', 1],
 ];
 
 async function buildResidentDjs(): Promise<Buffer> {
@@ -350,10 +350,11 @@ async function buildResidentDjs(): Promise<Buffer> {
     { header: 'Name', key: 'name', width: 30 },
     { header: 'Rate', key: 'rate', width: 14, style: { numFmt: MONEY } },
     { header: 'Notes', key: 'notes', width: 48 },
+    { header: 'Slots', key: 'slots', width: 10 },
   ];
   styleHeader(ws.getRow(1));
-  for (const [name, rate, notes] of DJ_EXAMPLES) {
-    const row = ws.addRow([name, rate, notes === '' ? null : notes]);
+  for (const [name, rate, notes, slots] of DJ_EXAMPLES) {
+    const row = ws.addRow([name, rate, notes === '' ? null : notes, slots]);
     row.eachCell({ includeEmpty: false }, (c) => (c.fill = EXAMPLE_FILL));
   }
   addReadMe(
@@ -367,6 +368,7 @@ async function buildResidentDjs(): Promise<Buffer> {
       ['Name', 'The DJ. A heading of "DJ" also works. A DJ appears once: repeats in the file are skipped.'],
       ['Rate', 'In rand. 1500, R1 500,00 and 1,500.50 are all read correctly. A heading of Fee or Amount also works.'],
       ['Notes', 'Optional. A heading of Reference or Comments also works.'],
+      ['Slots', 'Optional. How many slots (nights) the DJ plays in the week, 1 to 14. Leave it empty to keep the DJ\'s slots as they are (1 for a new DJ). A heading of Nights also works.'],
       ['Limits', 'Up to 200 DJs per file. The heading row must be within the first 10 rows.'],
       ['CSV', 'A .csv file with the same columns also works (comma, semicolon or tab separated).'],
     ],
@@ -425,7 +427,7 @@ async function buildHostsCsv(): Promise<Buffer> {
 
 async function buildResidentDjsCsv(): Promise<Buffer> {
   const q = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const lines = ['Name,Rate,Notes', ...DJ_EXAMPLES.map(([n, r, notes]) => [q(n), String(r), q(notes)].join(','))];
+  const lines = ['Name,Rate,Notes,Slots', ...DJ_EXAMPLES.map(([n, r, notes, slots]) => [q(n), String(r), q(notes), String(slots)].join(','))];
   // A byte-order mark so Excel opens the file as UTF-8; the importer ignores it.
   return Buffer.from('\ufeff' + lines.join('\r\n') + '\r\n', 'utf8');
 }
@@ -620,7 +622,7 @@ export const TEMPLATES: Template[] = [
     id: 'resident-djs',
     file: 'resident-djs-template.xlsx',
     title: 'Resident DJs (Excel)',
-    description: 'Name, Rate and Notes for each DJ. Used by Import resident DJs, on a week or on Recurring costs.',
+    description: 'Name, Rate, Notes and Slots for each DJ. Used by Import resident DJs, on a week or on Recurring costs.',
     type: XLSX,
     build: buildResidentDjs,
   },

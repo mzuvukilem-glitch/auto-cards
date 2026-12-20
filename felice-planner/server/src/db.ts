@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS items (
   rider_cents  INTEGER NOT NULL DEFAULT 0 CHECK (rider_cents >= 0),
   notes        TEXT    NOT NULL DEFAULT '',
   sort         INTEGER NOT NULL DEFAULT 0,
-  dj           INTEGER NOT NULL DEFAULT 0 CHECK (dj IN (0, 1))
+  dj           INTEGER NOT NULL DEFAULT 0 CHECK (dj IN (0, 1)),
+  slots        INTEGER NOT NULL DEFAULT 1 CHECK (slots BETWEEN 1 AND 14)
 );
 
 -- Standing costs added to every new week of an organisation. Edited on its Recurring costs page.
@@ -58,7 +59,8 @@ CREATE TABLE IF NOT EXISTS recurring_items (
   rider_cents  INTEGER NOT NULL DEFAULT 0 CHECK (rider_cents >= 0),
   notes        TEXT    NOT NULL DEFAULT '',
   sort         INTEGER NOT NULL DEFAULT 0,
-  dj           INTEGER NOT NULL DEFAULT 0 CHECK (dj IN (0, 1))
+  dj           INTEGER NOT NULL DEFAULT 0 CHECK (dj IN (0, 1)),
+  slots        INTEGER NOT NULL DEFAULT 1 CHECK (slots BETWEEN 1 AND 14)
 );
 
 -- A lump sum set aside for a week's Resident DJs or Hosts & Promoters. The rates booked in the week are taken off it.
@@ -141,6 +143,7 @@ export function openDb(path: string): DatabaseSync {
   db.exec(SCHEMA);
   migrateRiderCost(db);
   migrateResidentDjs(db);
+  migrateDjSlots(db);
   return db;
 }
 
@@ -241,6 +244,18 @@ function migrateResidentDjs(db: DatabaseSync) {
     CREATE UNIQUE INDEX IF NOT EXISTS recurring_dj_once ON recurring_items (org_id, lower(trim(name))) WHERE dj = 1;
     CREATE INDEX IF NOT EXISTS items_dj ON items (dj) WHERE dj = 1;
   `);
+}
+
+/**
+ * Databases from before DJ slots existed. A slot is one night a DJ plays. Every existing line counts as one slot, so
+ * nothing changes until someone enters more. The column is only used on Resident DJ lines (dj = 1).
+ */
+function migrateDjSlots(db: DatabaseSync) {
+  for (const table of ['items', 'recurring_items']) {
+    if (!columnsOf(db, table).includes('slots')) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN slots INTEGER NOT NULL DEFAULT 1 CHECK (slots BETWEEN 1 AND 14)`);
+    }
+  }
 }
 
 /** Runs `fn` inside a transaction, rolling back on error. */

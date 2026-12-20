@@ -47,6 +47,8 @@ export interface NewItem {
   notes: string;
   /** True for an individual Resident DJ (category "resident"). */
   dj?: boolean;
+  /** Slots (nights) of a Resident DJ in the week, 1 to 14. Left out: 1 when the line is added, unchanged when it is edited. */
+  slots?: number;
 }
 
 /** One entry of the rider price list. */
@@ -67,6 +69,8 @@ export interface NewDj {
   name: string;
   rateCents: number;
   notes: string;
+  /** Slots (nights) in the week, 1 to 14. Left out: 1 for a new DJ, and a DJ already listed keeps theirs. */
+  slots?: number;
 }
 
 /** One host or promoter of an import. `riderCents` is null when the file does not give a rider cost. */
@@ -103,6 +107,7 @@ const toItem = (r: Row): Item => ({
   riderCost: Number(r.rider_cents) / 100,
   notes: String(r.notes),
   isDj: Number(r.dj) === 1,
+  slots: Number(r.slots),
   riderItems: Number(r.rider_n ?? 0),
 });
 
@@ -116,6 +121,7 @@ const toRecurring = (r: Row): RecurringItem => ({
   riderCost: Number(r.rider_cents) / 100,
   notes: String(r.notes),
   isDj: Number(r.dj) === 1,
+  slots: Number(r.slots),
 });
 
 /** The total of one section of the weekly expense sheet, to store. */
@@ -149,7 +155,7 @@ const toActualSection = (r: Row): ActualSection => ({
 interface DjTarget {
   find(name: string): Row | undefined;
   insert(dj: NewDj): void;
-  update(id: number, rateCents: number, notes: string): void;
+  update(id: number, rateCents: number, notes: string, slots: number): void;
   /** Puts these DJs first, in this order, and keeps any other DJs after them in the order they were in. */
   reorder(firstIds: number[]): void;
   /** The lump-sum Resident DJs lines (not individual DJs) that an import takes out. Only a week has any to take out. */
@@ -190,12 +196,12 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
 
   const q = {
     weeksInRange: db.prepare(
-      `SELECT * FROM weeks WHERE org_id IN ${inOrgs} AND (year * 100 + month) BETWEEN ? AND ? ORDER BY year, month, week_no, org_id`,
+      `SELECT * FROM weeks WHERE org_id IN ${inOrgs} AND ((year * 100 + month) * 100 + week_no) BETWEEN ? AND ? ORDER BY year, month, week_no, org_id`,
     ),
     totalsInRange: db.prepare(`
       SELECT i.week_id, i.category, SUM(i.amount_cents) AS cents, SUM(i.rider_cents) AS rider_cents, COUNT(*) AS n
       FROM items i JOIN weeks w ON w.id = i.week_id
-      WHERE w.org_id IN ${inOrgs} AND (w.year * 100 + w.month) BETWEEN ? AND ? AND ${COUNTED_ITEM}
+      WHERE w.org_id IN ${inOrgs} AND ((w.year * 100 + w.month) * 100 + w.week_no) BETWEEN ? AND ? AND ${COUNTED_ITEM}
       GROUP BY i.week_id, i.category`),
     weekById: db.prepare(`SELECT * FROM weeks WHERE id = ? AND org_id IN ${inOrgs}`),
     weekByKey: db.prepare('SELECT * FROM weeks WHERE org_id = ? AND year = ? AND month = ? AND week_no = ?'),
@@ -221,8 +227,10 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     setItemRider: db.prepare('UPDATE items SET rider_cents = ? WHERE id = ?'),
     nextSort: db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 AS s FROM items WHERE week_id = ? AND category = ?'),
     insertItem: db.prepare(
-      'INSERT INTO items (week_id, category, name, amount_cents, rider_cents, notes, sort, dj) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO items (week_id, category, name, amount_cents, rider_cents, notes, sort, dj, slots) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ),
+    setItemSlots: db.prepare('UPDATE items SET slots = ? WHERE id = ?'),
+    setRecurringSlots: db.prepare('UPDATE recurring_items SET slots = ? WHERE id = ?'),
     updateItem: db.prepare('UPDATE items SET category = ?, name = ?, amount_cents = ?, rider_cents = ?, notes = ? WHERE id = ?'),
     djInWeek: db.prepare('SELECT * FROM items WHERE week_id = ? AND dj = 1 AND lower(trim(name)) = lower(trim(?))'),
     // The DJs of a week in the order they were added or imported, which is the order of the file they came from.
@@ -246,16 +254,16 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     setItemSort: db.prepare('UPDATE items SET sort = ? WHERE id = ?'),
     djsInRecurring: db.prepare('SELECT * FROM recurring_items WHERE org_id = ? AND dj = 1 ORDER BY sort, id'),
     setRecurringSort: db.prepare('UPDATE recurring_items SET sort = ? WHERE id = ?'),
-    updateDj: db.prepare('UPDATE items SET amount_cents = ?, notes = ? WHERE id = ?'),
+    updateDj: db.prepare('UPDATE items SET amount_cents = ?, notes = ?, slots = ? WHERE id = ?'),
     djInRecurring: db.prepare('SELECT * FROM recurring_items WHERE org_id = ? AND dj = 1 AND lower(trim(name)) = lower(trim(?))'),
-    updateRecurringDj: db.prepare('UPDATE recurring_items SET amount_cents = ?, notes = ? WHERE id = ?'),
+    updateRecurringDj: db.prepare('UPDATE recurring_items SET amount_cents = ?, notes = ?, slots = ? WHERE id = ?'),
     deleteItem: db.prepare('DELETE FROM items WHERE id = ?'),
     deleteItemsForWeek: db.prepare('DELETE FROM items WHERE week_id = ?'),
     allRecurring: db.prepare(`SELECT * FROM recurring_items WHERE org_id IN ${inOrgs} ORDER BY category, sort, id`),
     recurringById: db.prepare(`SELECT * FROM recurring_items WHERE id = ? AND org_id IN ${inOrgs}`),
     nextRecurringSort: db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 AS s FROM recurring_items WHERE org_id = ? AND category = ?'),
     insertRecurring: db.prepare(
-      'INSERT INTO recurring_items (org_id, category, name, amount_cents, rider_cents, notes, sort, dj) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO recurring_items (org_id, category, name, amount_cents, rider_cents, notes, sort, dj, slots) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ),
     updateRecurring: db.prepare(
       'UPDATE recurring_items SET category = ?, name = ?, amount_cents = ?, rider_cents = ?, notes = ? WHERE id = ?',
@@ -271,18 +279,18 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
       SELECT w.org_id, w.year, w.month, w.week_no, a.category, a.amount_cents AS allocated_cents,
              COALESCE((SELECT SUM(i.amount_cents) FROM items i WHERE i.week_id = w.id AND i.category = a.category AND ${COUNTED_ITEM}), 0) AS spent_cents
       FROM week_allocations a JOIN weeks w ON w.id = a.week_id
-      WHERE w.org_id IN ${inOrgs} AND (w.year * 100 + w.month) BETWEEN ? AND ?
+      WHERE w.org_id IN ${inOrgs} AND ((w.year * 100 + w.month) * 100 + w.week_no) BETWEEN ? AND ?
       ORDER BY w.year, w.month, w.week_no, w.org_id, a.category`),
     budgetPercents: db.prepare(`SELECT org_id, percent FROM budget_settings WHERE org_id IN ${inOrgs}`),
     saveBudgetPercent: db.prepare('INSERT INTO budget_settings (org_id, percent) VALUES (?, ?) ON CONFLICT (org_id) DO UPDATE SET percent = excluded.percent'),
     actualWeeksInRange: db.prepare(
-      `SELECT * FROM actual_weeks WHERE org_id IN ${inOrgs} AND (year * 100 + month) BETWEEN ? AND ? ORDER BY year, month, week_no, org_id`,
+      `SELECT * FROM actual_weeks WHERE org_id IN ${inOrgs} AND ((year * 100 + month) * 100 + week_no) BETWEEN ? AND ? ORDER BY year, month, week_no, org_id`,
     ),
     actualTotalsInRange: db.prepare(`
       SELECT s.actual_week_id, s.grp, SUM(s.amount_cents) AS cents, SUM(s.paid_cents) AS paid_cents,
              MAX(CASE WHEN s.amount_cents <> s.sheet_cents THEN 1 ELSE 0 END) AS changed
       FROM actual_sections s JOIN actual_weeks w ON w.id = s.actual_week_id
-      WHERE w.org_id IN ${inOrgs} AND (w.year * 100 + w.month) BETWEEN ? AND ?
+      WHERE w.org_id IN ${inOrgs} AND ((w.year * 100 + w.month) * 100 + w.week_no) BETWEEN ? AND ?
       GROUP BY s.actual_week_id, s.grp`),
     actualWeekById: db.prepare(`SELECT * FROM actual_weeks WHERE id = ? AND org_id IN ${inOrgs}`),
     actualWeekByKey: db.prepare('SELECT * FROM actual_weeks WHERE org_id = ? AND year = ? AND month = ? AND week_no = ?'),
@@ -386,6 +394,7 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
       item.notes,
       sort,
       item.dj ? 1 : 0,
+      item.dj ? (item.slots ?? 1) : 1,
     );
     return requireItem(Number(lastInsertRowid));
   }
@@ -401,8 +410,8 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
   const weekDjTarget = (weekId: number): DjTarget => ({
     find: (name) => q.djInWeek.get(weekId, name) as Row | undefined,
     insert: (dj) =>
-      void insertItem(weekId, { category: 'resident', name: dj.name, amountCents: dj.rateCents, notes: dj.notes, dj: true }),
-    update: (id, rateCents, notes) => void q.updateDj.run(rateCents, notes, id),
+      void insertItem(weekId, { category: 'resident', name: dj.name, amountCents: dj.rateCents, notes: dj.notes, dj: true, slots: dj.slots }),
+    update: (id, rateCents, notes, slots) => void q.updateDj.run(rateCents, notes, slots, id),
     reorder: (firstIds) => {
       const rest = (q.djsInWeek.all(weekId) as Row[]).map((r) => Number(r.id)).filter((id) => !firstIds.includes(id));
       [...firstIds, ...rest].forEach((id, i) => q.setItemSort.run(i + 1, id));
@@ -416,9 +425,9 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     find: (name) => q.djInRecurring.get(orgId, name) as Row | undefined,
     insert: (dj) => {
       const sort = Number((q.nextRecurringSort.get(orgId, 'resident') as Row).s);
-      q.insertRecurring.run(orgId, 'resident', dj.name, dj.rateCents, 0, dj.notes, sort, 1);
+      q.insertRecurring.run(orgId, 'resident', dj.name, dj.rateCents, 0, dj.notes, sort, 1, dj.slots ?? 1);
     },
-    update: (id, rateCents, notes) => void q.updateRecurringDj.run(rateCents, notes, id),
+    update: (id, rateCents, notes, slots) => void q.updateRecurringDj.run(rateCents, notes, slots, id),
     reorder: (firstIds) => {
       const rest = (q.djsInRecurring.all(orgId) as Row[]).map((r) => Number(r.id)).filter((id) => !firstIds.includes(id));
       [...firstIds, ...rest].forEach((id, i) => q.setRecurringSort.run(i + 1, id));
@@ -457,7 +466,7 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     find: (name) => q.hostInRecurring.get(orgId, name) as Row | undefined,
     insert: (h) => {
       const sort = Number((q.nextRecurringSort.get(orgId, 'hosts') as Row).s);
-      q.insertRecurring.run(orgId, 'hosts', h.name, h.rateCents, h.riderCents ?? 0, h.notes, sort, 0);
+      q.insertRecurring.run(orgId, 'hosts', h.name, h.rateCents, h.riderCents ?? 0, h.notes, sort, 0, 1);
     },
     update: (id, rateCents, riderCents, notes) => void q.updateRecurringHost.run(rateCents, riderCents, notes, id),
     reorder: (firstIds) => {
@@ -547,14 +556,19 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     return djs.map((dj) => {
       const existing = target.find(dj.name);
       const currentCents = existing ? Number(existing.amount_cents) : null;
+      const currentSlots = existing ? Number(existing.slots) : null;
       const sameNotes = dj.notes === '' || (existing !== undefined && dj.notes === String(existing.notes ?? ''));
-      const status = !existing ? 'new' : currentCents === dj.rateCents && sameNotes ? 'unchanged' : 'update';
+      // A file with no slots column (or an empty cell) leaves a DJ's slots as they are.
+      const slots = dj.slots ?? currentSlots ?? 1;
+      const status = !existing ? 'new' : currentCents === dj.rateCents && sameNotes && slots === currentSlots ? 'unchanged' : 'update';
       return {
         name: dj.name,
         rate: dj.rateCents / 100,
         notes: dj.notes,
+        slots,
         status,
         currentRate: currentCents === null ? null : currentCents / 100,
+        currentSlots,
       };
     });
   }
@@ -578,7 +592,7 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
         else if (row.status === 'update') {
           // An update is only planned for a DJ that is already there.
           const existing = target.find(dj.name)!;
-          target.update(Number(existing.id), dj.rateCents, dj.notes === '' ? String(existing.notes ?? '') : dj.notes);
+          target.update(Number(existing.id), dj.rateCents, dj.notes === '' ? String(existing.notes) : dj.notes, row.slots);
         }
       });
       // The DJs end up in the order of the file, ahead of any DJs that were already there but are not in it.
@@ -650,14 +664,18 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
     findWeek,
     getWeek,
 
-    /** Weeks with per-category totals, for months fromYm..toYm (YYYYMM, inclusive). */
-    weekSummaries(fromYm: number, toYm: number): WeekSummary[] {
+    /**
+     * Weeks with per-category totals, for months fromYm..toYm (YYYYMM, inclusive). `fromWeekNo` (1 to 5) starts the
+     * range part-way through the first month and `toWeekNo` ends it part-way through the last.
+     */
+    weekSummaries(fromYm: number, toYm: number, fromWeekNo = 1, toWeekNo = 99): WeekSummary[] {
+      const [fromKey, toKey] = [fromYm * 100 + fromWeekNo, toYm * 100 + toWeekNo];
       const weeks = new Map<number, WeekSummary>();
-      for (const r of q.weeksInRange.all(...ids, fromYm, toYm) as Row[]) {
+      for (const r of q.weeksInRange.all(...ids, fromKey, toKey) as Row[]) {
         const w = toWeek(r);
         weeks.set(w.id, { ...w, byCategory: emptyByCategory(), total: 0, itemCount: 0 });
       }
-      for (const r of q.totalsInRange.all(...ids, fromYm, toYm) as Row[]) {
+      for (const r of q.totalsInRange.all(...ids, fromKey, toKey) as Row[]) {
         const w = weeks.get(Number(r.week_id));
         if (!w || !isCategory(r.category)) continue;
         const cents = Number(r.cents);
@@ -693,6 +711,7 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
               riderCents: Math.round(item.riderCost * 100),
               notes: item.notes,
               dj: item.isDj,
+              slots: item.slots,
             });
           }
         }
@@ -737,6 +756,7 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
         }
       }
       q.updateItem.run(item.category, item.name, item.amountCents, item.riderCents ?? 0, item.notes, id);
+      if (current.isDj && item.slots !== undefined) q.setItemSlots.run(item.slots, id);
       return requireItem(id);
     },
 
@@ -868,9 +888,9 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
       return allocationsOf(weekId);
     },
 
-    /** Every lump sum in months fromYm..toYm (YYYYMM, inclusive), with the rates booked in its week. */
-    allocationWeeks(fromYm: number, toYm: number): AllocationWeek[] {
-      return (q.allocationWeeks.all(...ids, fromYm, toYm) as Row[]).map((r) => ({
+    /** Every lump sum in months fromYm..toYm (YYYYMM, inclusive, narrowed by the weeks as in weekSummaries), with the rates booked in its week. */
+    allocationWeeks(fromYm: number, toYm: number, fromWeekNo = 1, toWeekNo = 99): AllocationWeek[] {
+      return (q.allocationWeeks.all(...ids, fromYm * 100 + fromWeekNo, toYm * 100 + toWeekNo) as Row[]).map((r) => ({
         orgId: Number(r.org_id),
         year: Number(r.year),
         month: Number(r.month),
@@ -909,6 +929,7 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
         item.notes,
         sort,
         0, // standing Resident DJs are added with addRecurringDj
+        1,
       );
       return requireRecurring(Number(lastInsertRowid));
     },
@@ -923,6 +944,7 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
         if (clash && Number(clash.id) !== id) throw alreadyBooked(String(clash.name), 'in the recurring list');
       }
       q.updateRecurring.run(item.category, item.name, item.amountCents, item.riderCents ?? 0, item.notes, id);
+      if (current.isDj && item.slots !== undefined) q.setRecurringSlots.run(item.slots, id);
       return requireRecurring(id);
     },
 
@@ -939,7 +961,7 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
       writeOrg();
       requireWeek(weekId);
       requireDjNameFree(weekId, dj.name);
-      return insertItem(weekId, { category: 'resident', name: dj.name, amountCents: dj.rateCents, notes: dj.notes, dj: true });
+      return insertItem(weekId, { category: 'resident', name: dj.name, amountCents: dj.rateCents, notes: dj.notes, dj: true, slots: dj.slots });
     },
 
     /** What a bulk import into this week would do. Changes nothing. */
@@ -1016,11 +1038,12 @@ export function createRepo(db: DatabaseSync, orgIds: readonly number[]) {
       return scheduleOf(requireWeek(weekId), (q.hostsInWeek.all(weekId) as Row[]).map(toItem));
     },
 
-    /** Imported actual expenditure (section totals only), for months fromYm..toYm (YYYYMM, inclusive). */
-    actualSummaries(fromYm: number, toYm: number): ActualWeekSummary[] {
+    /** Imported actual expenditure (section totals only), for months fromYm..toYm (YYYYMM, inclusive, narrowed by the weeks as in weekSummaries). */
+    actualSummaries(fromYm: number, toYm: number, fromWeekNo = 1, toWeekNo = 99): ActualWeekSummary[] {
+      const [fromKey, toKey] = [fromYm * 100 + fromWeekNo, toYm * 100 + toWeekNo];
       const weeks = new Map<number, ActualWeekSummary>();
-      for (const r of q.actualWeeksInRange.all(...ids, fromYm, toYm) as Row[]) weeks.set(Number(r.id), emptyActualSummary(r));
-      for (const r of q.actualTotalsInRange.all(...ids, fromYm, toYm) as Row[]) {
+      for (const r of q.actualWeeksInRange.all(...ids, fromKey, toKey) as Row[]) weeks.set(Number(r.id), emptyActualSummary(r));
+      for (const r of q.actualTotalsInRange.all(...ids, fromKey, toKey) as Row[]) {
         const w = weeks.get(Number(r.actual_week_id))!; // the totals query covers the same months as the weeks query
         const cents = Number(r.cents);
         w.byGroup[r.grp as VarianceGroupKey] += cents;

@@ -58,7 +58,14 @@ The choice you are in is highlighted. A logo next to each page heading tells you
 
 Each company's data is completely separate. Changing a figure in Felice never changes Alur.
 
-On a narrow screen the menu moves to the top of the page.
+**On a computer** the menu is locked to the left of the screen: it stays in place while you scroll, and is always there.
+
+**On a phone or small tablet** (a screen about 900 pixels wide or narrower) the menu is hidden so the page gets the whole screen. A bar at the top has a **☰** button:
+
+* Press **☰** to slide the menu in. Press it again, press the dimmed page beside the menu, press **Esc** (with a keyboard), or choose a page to close it.
+* Or **swipe**: start at the very left edge of the screen and swipe to the right to open it, and swipe to the left anywhere to close it. In some browsers (for example Safari on an iPhone) a swipe from the left edge also means "go back", so use the **☰** button there.
+
+The menu has the same pages everywhere, and turning your device or widening the window switches between the two layouts by itself.
 
 ## 3. Weekly planner
 
@@ -81,14 +88,16 @@ To add a line, use the form at the bottom of the category: fill in the fields an
 |---|---|
 | Headline Acts | **Name, Rate and Rider cost.** All three are required. |
 | Hosts & Promoters | **Name, Rate and Rider cost.** All three are required. |
-| Resident DJs | **Name and Rate** for each DJ, one line per DJ. See [Resident DJs](#resident-djs). |
+| Resident DJs | **Name, Rate and Slots** for each DJ, one line per DJ. See [Resident DJs](#resident-djs). |
 | Rider Costs, Standard Costs, Physical Marketing, Social Media, Other | Name and Amount. |
 
 ### Resident DJs
 
 Each week lists its resident DJs one by one, each with a **Rate**. **The Resident DJs cost is the total of those rates**, so it always matches the DJs you can see. The week total, the dashboard and every report follow from it.
 
-**Add a DJ by hand.** In the Resident DJs box, type the **Name** and **Rate** and press **Add**. To change a rate or a name, click it, change it and click away. Press **✕** to remove a DJ from the week. A DJ can be in a week once (names are compared without regard to capital letters); if a DJ plays two nights in one week, enter one line with the combined rate.
+**Add a DJ by hand.** In the Resident DJs box, type the **Name** and **Rate** and press **Add**. To change a rate or a name, click it, change it and click away. Press **✕** to remove a DJ from the week. A DJ can be in a week once (names are compared without regard to capital letters); if a DJ plays two nights in one week, enter one line with the combined rate and put **2** in **Slots**.
+
+**Slots.** A **slot** is one night a DJ plays. Each DJ line has a **Slots** number from 1 to 14, which starts at 1 (so every DJ you already had counts as one slot until you change it). Slots are only counted: they never change what a DJ is paid, which is the **Rate** on the line. The dashboards add the slots up for any period (see [Dashboard](#5-dashboard)). Recurring DJs have slots too, and every new week starts with them. In a file import, an optional **Slots** (or **Nights**) column sets them; leave a cell empty to keep the DJ's slots as they are.
 
 **Import many DJs at once.** Under the DJs, use **Import resident DJs from a file**, which also offers a template with examples (**Excel** or **CSV**) to start from:
 1. Prepare an Excel (.xlsx) or CSV file. The top row needs a **Name** column and a **Rate** column (**Fee** or **Amount** also work). **Notes** is optional. Rates can be written `1500`, `R1 500,50` or `1,500.50`.
@@ -185,8 +194,11 @@ Choose **Dashboard** inside Felice or Alur for an at-a-glance picture.
 
 **Choosing the period.** Use the buttons **3 months**, **6 months**, **12 months** or **Year to date**, or set **From** and **To** months yourself. The dashboard opens on the last 12 months.
 
+**Viewing weeks.** Press **By week** beside the period to look at weeks instead of months. Choose where the period starts (a month and a **Week** from 1 to 5) and where it ends. Everything on the page then follows those weeks: the figures, the charts (which show a bar for each week), plan vs actual, the budget model, the lump sums and the DJ slots. Press **By month** to go back to whole months. A week is the week number you gave it in the weekly planner, so *Week 2 of November* is the week you called W2.
+
 You see:
-* **Key figures:** total spend, average per week, average per active month, busiest month and largest cost.
+* **Key figures:** total spend, average per week, average per active month, busiest month (busiest week when viewing weeks) and largest cost.
+* **Resident DJ slots:** how many slots each resident DJ played in the period, most first, with the weeks they were booked. The master dashboard adds the slots of every company together, with a column for each company and a total for all DJs. Only the top ten are shown; press **Show all** for the rest.
 * **Monthly spend by category** (stacked bars), **Category split** (donut) and **Weekly totals** (line).
 * **Top headline acts** and **Top hosts & promoters**, showing how often they were booked, their rate, rider cost and total.
 

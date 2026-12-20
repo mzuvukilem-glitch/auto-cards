@@ -49,6 +49,8 @@ export interface LineItem {
   notes: string;
   /** True for an individual Resident DJ (the amount is that DJ's rate). False for every other line. */
   isDj: boolean;
+  /** How many slots (nights) a Resident DJ plays in the week. Only on DJ lines; absent or 1 otherwise. */
+  slots?: number;
   /** How many items the rider calculator holds for this booking. 0 or absent: the rider cost was typed in. */
   riderItems?: number;
 }
@@ -138,9 +140,13 @@ export interface DjImportRow {
   name: string;
   rate: number;
   notes: string;
+  /** The slots after the import: the file's, or the ones the DJ already has (1 for a new DJ that the file gives none for). */
+  slots: number;
   status: DjImportStatus;
   /** The rate the DJ has now, when they are already in the week or list. */
   currentRate: number | null;
+  /** The slots the DJ has now, when they are already in the week or list. */
+  currentSlots: number | null;
 }
 
 /** One entry of the rider price list: an item and what it costs, including VAT. */
@@ -278,6 +284,33 @@ export interface ResidentBookingsReport {
   months: { key: string; label: string }[];
   rows: ResidentBookingRow[];
   totals: BookingCell & { byMonth: Record<string, BookingCell> };
+}
+
+/** What one organisation (or all of them) contributes to a DJ's slots, or to the totals. */
+export interface DjSlotsCell {
+  /** Slots played: every night, as entered on the DJ's lines. */
+  slots: number;
+  /** Weeks the DJ was booked in. */
+  weeks: number;
+}
+export interface DjSlotsRow extends DjSlotsCell {
+  name: string;
+  /** Per organisation (keyed by slug), with every organisation in scope present. */
+  byOrg: Record<string, DjSlotsCell>;
+}
+/**
+ * How many slots each resident DJ played in a period, most slots first. In the combined (master) report a DJ who plays
+ * for more than one organisation is one row, with the split in `byOrg`.
+ */
+export interface DjSlotsReport {
+  from: string;
+  to: string;
+  rows: DjSlotsRow[];
+  totals: DjSlotsCell & {
+    /** DJs who played at least one slot. */
+    djs: number;
+    byOrg: Record<string, DjSlotsCell & { djs: number }>;
+  };
 }
 
 export interface ImportWeekPreview {

@@ -9,6 +9,9 @@ import type {
   ByCategory,
   CompareReport,
   CompareSide,
+  DjSlotsCell,
+  DjSlotsReport,
+  DjSlotsRow,
   Item,
   LineItem,
   OrgTotals,
@@ -135,3 +138,24 @@ export const allocationReport = (partial: Partial<AllocationReport> = {}): Alloc
   totals: { ...allocationPair(), byOrg: {} },
   ...partial,
 });
+/** A DJ's slots, for one organisation or split across several. */
+export const djSlotsRow = (name: string, slots: number, weeks: number, byOrg: Record<string, DjSlotsCell> = {}): DjSlotsRow => ({ name, slots, weeks, byOrg });
+/** Slots played, with the totals worked out from the rows. */
+export function djSlotsReport(rows: DjSlotsRow[] = [], partial: Partial<DjSlotsReport> = {}): DjSlotsReport {
+  const byOrg: DjSlotsReport['totals']['byOrg'] = {};
+  for (const r of rows) {
+    for (const [slug, cell] of Object.entries(r.byOrg)) {
+      const t = (byOrg[slug] ??= { slots: 0, weeks: 0, djs: 0 });
+      t.slots += cell.slots;
+      t.weeks += cell.weeks;
+      if (cell.slots > 0) t.djs += 1;
+    }
+  }
+  return {
+    from: '2025-07',
+    to: '2026-06',
+    rows,
+    totals: { slots: rows.reduce((s, r) => s + r.slots, 0), weeks: rows.reduce((s, r) => s + r.weeks, 0), djs: rows.length, byOrg },
+    ...partial,
+  };
+}

@@ -102,7 +102,7 @@ describe('RecurringPage', () => {
     await user.type(screen.getByLabelText('New Resident DJs rate'), '650');
     await user.click(within(screen.getByRole('form', { name: 'Add a line to Resident DJs' })).getByRole('button', { name: 'Add' }));
     expect(await screen.findByLabelText('Rate for DJ Neo')).toBeTruthy();
-    expect(mock.of('POST', '/orgs/felice/recurring/resident-djs')[0]!.body).toEqual({ name: 'DJ Neo', rate: 650, notes: '' });
+    expect(mock.of('POST', '/orgs/felice/recurring/resident-djs')[0]!.body).toEqual({ name: 'DJ Neo', rate: 650, notes: '', slots: 1 });
     // The other recurring costs stay as they were.
     expect(screen.getByLabelText('Amount for MC')).toBeTruthy();
     expect(totalLine()).toBe(`Added to each new week: ${zar(1650)}`);

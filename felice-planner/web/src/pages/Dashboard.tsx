@@ -16,11 +16,12 @@ import {
   YAxis,
 } from 'recharts';
 import { CATEGORIES } from '../../../shared/categories.ts';
-import type { SummaryReport, TopEntry } from '../../../shared/types.ts';
+import type { GroupBy, SummaryReport, TopEntry } from '../../../shared/types.ts';
 import { AllocationCard } from '../allocation.tsx';
 import { BudgetCard } from '../budget.tsx';
-import { Card, ErrorBanner, Kpi, Loading, PeriodPicker } from '../components.tsx';
-import { lastMonths, money, money0, moneyCompact, percent, useAsync } from '../lib.ts';
+import { Card, ErrorBanner, Kpi, Loading, PeriodFilter } from '../components.tsx';
+import { DjSlotsCard } from '../djslots.tsx';
+import { isWeekly, lastMonths, money, money0, moneyCompact, percent, periodArgs, useAsync } from '../lib.ts';
 import { OrgBadge, useOrg } from '../org.tsx';
 import { PlanVsActualCard } from '../variance.tsx';
 
@@ -29,18 +30,24 @@ const tooltipMoney = (value: unknown) => money0(Number(value));
 export function DashboardPage() {
   const { api, path } = useOrg();
   const [period, setPeriod] = useState(lastMonths(12));
+  const weekly = isWeekly(period);
   const { data, error, loading } = useAsync(async () => {
-    const [months, weeks, acts, hosts, variance, budget, allocations] = await Promise.all([
-      api.summary(period.from, period.to, 'month'),
-      api.summary(period.from, period.to, 'week'),
-      api.top(period.from, period.to, 'headline', 10),
-      api.top(period.from, period.to, 'hosts', 10),
-      api.variance(period.from, period.to, 'month'),
-      api.budget(period.from, period.to),
-      api.allocations(period.from, period.to, 'month'),
+    const { from, to } = periodArgs(period);
+    // Over weeks, every part of the page is by week; over months, by month with a weekly line chart.
+    const unit: GroupBy = weekly ? 'week' : 'month';
+    const main = api.summary(from, to, unit);
+    const [months, weeks, acts, hosts, variance, budget, allocations, djSlots] = await Promise.all([
+      main,
+      weekly ? main : api.summary(from, to, 'week'),
+      api.top(from, to, 'headline', 10),
+      api.top(from, to, 'hosts', 10),
+      api.variance(from, to, unit),
+      api.budget(from, to),
+      api.allocations(from, to, unit),
+      api.djSlots(from, to),
     ]);
-    return { months, weeks, acts, hosts, variance, budget, allocations };
-  }, [period.from, period.to]);
+    return { months, weeks, acts, hosts, variance, budget, allocations, djSlots, weekly };
+  }, [period.from, period.to, period.fromWeek, period.toWeek]);
 
   return (
     <>
@@ -48,7 +55,7 @@ export function DashboardPage() {
         <h1>
           Dashboard <OrgBadge />
         </h1>
-        <PeriodPicker value={period} onChange={setPeriod} />
+        <PeriodFilter value={period} onChange={setPeriod} />
       </header>
       <ErrorBanner message={error} />
       {loading && !data && <Loading />}
@@ -65,6 +72,7 @@ export function DashboardPage() {
           <PlanVsActualCard report={data.variance} reportPath={path('/actuals')} importLinks={[{ to: path('/data'), label: 'Import & export' }]} />
           <BudgetCard report={data.budget} to={path('/budget')} />
           <AllocationCard report={data.allocations} to={path('/reports')} />
+          <DjSlotsCard report={data.djSlots} />
           <DashboardBody {...data} />
         </>
       )}
@@ -77,15 +85,19 @@ function DashboardBody({
   weeks,
   acts,
   hosts,
+  weekly,
 }: {
+  /** The report by month, or by week when `weekly`. */
   months: SummaryReport;
   weeks: SummaryReport;
   acts: TopEntry[];
   hosts: TopEntry[];
+  weekly: boolean;
 }) {
   const { total, weeks: weekCount, byCategory } = months.totals;
   const activeMonths = months.rows.filter((r) => r.weeks > 0);
   const busiest = activeMonths.reduce((best, r) => (r.total > best.total ? r : best), activeMonths[0]!);
+  const unit = weekly ? 'week' : 'month';
   const biggestCat = CATEGORIES.reduce((best, c) => (byCategory[c.key] > byCategory[best.key] ? c : best), CATEGORIES[0]);
 
   const monthData = months.rows.map((r) => ({ label: r.label, ...r.byCategory }));
@@ -97,14 +109,14 @@ function DashboardBody({
       <div className="kpis">
         <Kpi label="Total spend" value={money0(total)} hint={`${weekCount} weeks planned`} />
         <Kpi label="Average per week" value={money0(total / weekCount)} />
-        <Kpi label="Average per active month" value={money0(total / activeMonths.length)} hint={`${activeMonths.length} months with events`} />
-        <Kpi label="Busiest month" value={busiest.label} hint={money0(busiest.total)} />
+        {!weekly && <Kpi label="Average per active month" value={money0(total / activeMonths.length)} hint={`${activeMonths.length} months with events`} />}
+        <Kpi label={`Busiest ${unit}`} value={busiest.label} hint={money0(busiest.total)} />
         <Kpi label="Largest cost" value={biggestCat.label} hint={`${percent(byCategory[biggestCat.key] / total)} of spend`} />
       </div>
 
       <div className="grid-2">
-        <Card title="Monthly spend by category">
-          <figure aria-label="Stacked bar chart of monthly spend by category. The same figures are in Reports.">
+        <Card title={weekly ? 'Weekly spend by category' : 'Monthly spend by category'}>
+          <figure aria-label={`Stacked bar chart of ${unit}ly spend by category. The same figures are in Reports.`}>
             <ResponsiveContainer width="100%" height={320}>
               <BarChart data={monthData} margin={{ left: 8, right: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
@@ -137,19 +149,21 @@ function DashboardBody({
         </Card>
       </div>
 
-      <Card title="Weekly totals">
-        <figure aria-label="Line chart of total spend per week">
-          <ResponsiveContainer width="100%" height={260}>
-            <LineChart data={weekData} margin={{ left: 8, right: 16 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="label" fontSize={11} interval="preserveStartEnd" />
-              <YAxis tickFormatter={moneyCompact} fontSize={12} width={56} />
-              <Tooltip formatter={tooltipMoney} />
-              <Line type="monotone" dataKey="total" name="Week total" stroke="#4338ca" strokeWidth={2} dot={{ r: 3 }} />
-            </LineChart>
-          </ResponsiveContainer>
-        </figure>
-      </Card>
+      {!weekly && (
+        <Card title="Weekly totals">
+          <figure aria-label="Line chart of total spend per week">
+            <ResponsiveContainer width="100%" height={260}>
+              <LineChart data={weekData} margin={{ left: 8, right: 16 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="label" fontSize={11} interval="preserveStartEnd" />
+                <YAxis tickFormatter={moneyCompact} fontSize={12} width={56} />
+                <Tooltip formatter={tooltipMoney} />
+                <Line type="monotone" dataKey="total" name="Week total" stroke="#4338ca" strokeWidth={2} dot={{ r: 3 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </figure>
+        </Card>
+      )}
 
       <div className="grid-2">
         <TopTable title="Top headline acts" entries={acts} countLabel="Bookings" />
@@ -165,36 +179,38 @@ export function TopTable({ title, entries, countLabel }: { title: string; entrie
       {entries.length === 0 ? (
         <p className="muted">None in this period.</p>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col" className="num">
-                {countLabel}
-              </th>
-              <th scope="col" className="num">
-                Rate
-              </th>
-              <th scope="col" className="num">
-                Rider
-              </th>
-              <th scope="col" className="num">
-                Total
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries.map((e) => (
-              <tr key={e.name}>
-                <td>{e.name}</td>
-                <td className="num">{e.count}</td>
-                <td className="num">{money(e.total)}</td>
-                <td className="num">{money(e.riderTotal)}</td>
-                <td className="num strong">{money(e.total + e.riderTotal)}</td>
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col" className="num">
+                  {countLabel}
+                </th>
+                <th scope="col" className="num">
+                  Rate
+                </th>
+                <th scope="col" className="num">
+                  Rider
+                </th>
+                <th scope="col" className="num">
+                  Total
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {entries.map((e) => (
+                <tr key={e.name}>
+                  <td>{e.name}</td>
+                  <td className="num">{e.count}</td>
+                  <td className="num">{money(e.total)}</td>
+                  <td className="num">{money(e.riderTotal)}</td>
+                  <td className="num strong">{money(e.total + e.riderTotal)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </Card>
   );

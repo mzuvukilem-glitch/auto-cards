@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import { MONTH_NAMES, parseMonthKey, monthKey } from '../../shared/categories.ts';
-import { lastMonths, yearToDate, type Period } from './lib.ts';
+import { isWeekly, lastMonths, toMonthly, toWeekly, yearToDate, type Period } from './lib.ts';
 
 /**
  * True when the browser has a real month picker. Chrome, Edge and iOS Safari do. Firefox and some
@@ -105,6 +105,68 @@ export function PeriodPicker({ value, onChange }: { value: Period; onChange: (p:
         onChange={(to) => onChange({ from: to < value.from ? to : value.from, to })}
       />
     </fieldset>
+  );
+}
+
+const WEEK_NUMBERS = [1, 2, 3, 4, 5] as const;
+
+/** A run of weeks: from a week of one month to a week of another (or the same) month. */
+function WeekRangePicker({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {
+  const id = useId();
+  // Only shown for a weekly period, which always has both weeks.
+  const fromWeek = value.fromWeek!;
+  const toWeek = value.toWeek!;
+  // "YYYY-MM-W" plus a single digit sorts in time order, so a plain comparison says which end is later.
+  const at = (month: string, week: number) => `${month}-${week}`;
+  const setFrom = (from: string, week: number) => {
+    const late = at(from, week) > at(value.to, toWeek);
+    onChange({ from, fromWeek: week, to: late ? from : value.to, toWeek: late ? week : toWeek });
+  };
+  const setTo = (to: string, week: number) => {
+    const early = at(to, week) < at(value.from, fromWeek);
+    onChange({ from: early ? to : value.from, fromWeek: early ? week : fromWeek, to, toWeek: week });
+  };
+  const weekSelect = (label: string, week: number, set: (n: number) => void) => (
+    <select aria-label={`${label} week`} value={week} onChange={(e) => set(Number(e.target.value))}>
+      {WEEK_NUMBERS.map((n) => (
+        <option key={n} value={n}>
+          Week {n}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <fieldset className="period">
+      <legend>Weeks</legend>
+      <label htmlFor={`${id}-from`}>From</label>
+      <MonthField id={`${id}-from`} label="From" value={value.from} max={value.to} onChange={(m) => setFrom(m, fromWeek)} />
+      {weekSelect('From', fromWeek, (n) => setFrom(value.from, n))}
+      <label htmlFor={`${id}-to`}>To</label>
+      <MonthField id={`${id}-to`} label="To" value={value.to} min={value.from} onChange={(m) => setTo(m, toWeek)} />
+      {weekSelect('To', toWeek, (n) => setTo(value.to, n))}
+    </fieldset>
+  );
+}
+
+/**
+ * Chooses what a page shows: whole months, or a run of weeks. Switching to weeks starts with every week of the last
+ * month chosen, so nothing changes until a week is picked; switching back keeps the months the weeks were in.
+ */
+export function PeriodFilter({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {
+  const weekly = isWeekly(value);
+  return (
+    <div className="period-filter">
+      <Toggle
+        label="Show"
+        value={weekly ? 'week' : 'month'}
+        options={[
+          { value: 'month', label: 'By month' },
+          { value: 'week', label: 'By week' },
+        ]}
+        onChange={(mode) => onChange(mode === 'week' ? toWeekly(value) : toMonthly(value))}
+      />
+      {weekly ? <WeekRangePicker value={value} onChange={onChange} /> : <PeriodPicker value={value} onChange={onChange} />}
+    </div>
   );
 }
 

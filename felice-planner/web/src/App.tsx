@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Navigate, NavLink, Route, Routes, useMatch } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Navigate, NavLink, Route, Routes, useLocation, useMatch } from 'react-router-dom';
 import type { Organisation } from '../../shared/types.ts';
 import { api, onUnauthorized } from './api.ts';
 import { ErrorBanner } from './components.tsx';
@@ -22,6 +22,7 @@ import { PlannerPage } from './pages/Planner.tsx';
 import { RecurringPage } from './pages/Recurring.tsx';
 import { RiderPricesPage } from './pages/RiderPrices.tsx';
 import { ReportsPage } from './pages/Reports.tsx';
+import { NARROW_QUERY, useEdgeSwipe, useMediaQuery } from './responsive.ts';
 
 type AuthState = 'checking' | 'signed-in' | 'signed-out';
 
@@ -64,6 +65,35 @@ export function App() {
 function Shell({ onSignOut }: { onSignOut: () => void }) {
   const [orgs, setOrgs] = useState<Organisation[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // On a narrow screen the menu is hidden until it is asked for. On a wide one it is always there.
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const open = narrow && menuOpen;
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const { pathname } = useLocation();
+  const openMenu = useCallback(() => setMenuOpen(true), []);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useEdgeSwipe({ enabled: narrow, open, onOpen: openMenu, onClose: closeMenu });
+
+  // Going to another page closes the menu, and so does turning the screen wide.
+  useEffect(() => setMenuOpen(false), [pathname, narrow]);
+
+  // While the menu covers the page: Escape closes it (focus goes back to the button) and the page behind does not scroll.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    document.getElementById('sidebar')?.querySelector('a')?.focus();
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+    };
+  }, [open]);
 
   useEffect(() => {
     api
@@ -82,11 +112,30 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
 
   return (
     <OrganisationsProvider value={orgs}>
-      <div className="shell">
+      <div className={narrow ? 'shell narrow' : 'shell'}>
         <a className="skip-link" href="#main">
           Skip to content
         </a>
-        <Sidebar orgs={orgs} onSignOut={signOut} />
+        {narrow && (
+          <header className="topbar">
+            <button
+              ref={menuButton}
+              type="button"
+              className="menu-button"
+              aria-label={open ? 'Close menu' : 'Open menu'}
+              aria-expanded={open}
+              aria-controls="sidebar"
+              onClick={() => setMenuOpen((o) => !o)}
+            >
+              <span aria-hidden="true">☰</span>
+            </button>
+            <span className="topbar-title">
+              Alur &amp; Felice<span>Planner</span>
+            </span>
+          </header>
+        )}
+        <Sidebar orgs={orgs} onSignOut={signOut} hidden={narrow && !open} open={open} />
+        {open && <div className="scrim" onClick={closeMenu} aria-hidden="true" />}
         <main id="main" tabIndex={-1}>
           <Routes>
             <Route path="/master" element={<MasterDashboardPage />} />
@@ -115,12 +164,13 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
   );
 }
 
-function Sidebar({ orgs, onSignOut }: { orgs: Organisation[]; onSignOut: () => void }) {
+function Sidebar({ orgs, onSignOut, hidden, open }: { orgs: Organisation[]; onSignOut: () => void; hidden: boolean; open: boolean }) {
   const orgMatch = useMatch('/o/:org/*');
   const current = orgs.find((o) => o.slug === orgMatch?.params.org);
 
   return (
-    <aside className="sidebar">
+    // `inert` keeps a menu that is slid out of sight out of reach of the keyboard and screen readers.
+    <aside id="sidebar" className={open ? 'sidebar open' : 'sidebar'} inert={hidden}>
       <div className="brand">
         Alur &amp; Felice<span>Planner</span>
       </div>

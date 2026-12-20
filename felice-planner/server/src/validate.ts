@@ -56,10 +56,21 @@ export function month(value: unknown, name: string): { key: string; ym: number; 
   return { key: value as string, ym: p.year * 100 + p.month, ...p };
 }
 
+/** A month, or one week of a month ("YYYY-MM-W2", week 1 to 5), as one end of a period. */
+function periodEnd(value: unknown, name: string): ReturnType<typeof month> & { weekNo?: number } {
+  const m = typeof value === 'string' ? /^(\d{4}-\d{2})-W([1-5])$/.exec(value) : null;
+  if (!m) return month(value, name);
+  return { ...month(m[1], name), weekNo: Number(m[2]) };
+}
+
+/**
+ * A period of months, from the first to the last. Either end may name a week ("2026-03-W2"), which starts the period at
+ * the beginning of that week or ends it at the end of it, so a period can also be a run of weeks.
+ */
 export function period(fromValue: unknown, toValue: unknown) {
-  const from = month(fromValue, 'from');
-  const to = month(toValue, 'to');
-  if (from.ym > to.ym) throw bad('from must be on or before to');
+  const from = periodEnd(fromValue, 'from');
+  const to = periodEnd(toValue, 'to');
+  if (from.ym * 100 + (from.weekNo ?? 1) > to.ym * 100 + (to.weekNo ?? 99)) throw bad('from must be on or before to');
   const span = (to.year - from.year) * 12 + (to.month - from.month) + 1;
   if (span > 60) throw bad('period can be at most 60 months');
   return { from, to };

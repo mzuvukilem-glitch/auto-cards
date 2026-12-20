@@ -5,7 +5,7 @@ The web app is the main client, but the API is plain JSON over HTTP and can be u
 * **Base path:** `/api`
 * **Format:** JSON requests and responses, except the Excel upload (raw bytes) and Excel downloads.
 * **Money:** amounts are in **rand** as numbers with up to two decimals (`1500.5`). They are stored internally as whole cents.
-* **Periods:** months are written `YYYY-MM`. Periods are limited to 60 months, and `from` must not be after `to`.
+* **Periods:** months are written `YYYY-MM`. Periods are limited to 60 months, and `from` must not be after `to`. On the report endpoints (`/reports/…`, `/master/…`, `/budget`) and on `GET /weeks` and `GET /actuals`, either end may instead be a **week**, written `YYYY-MM-W2` (week 1 to 5): a `from` of `2026-03-W2` starts at the beginning of week 2 of March, and a `to` of `2026-04-W3` ends at the end of week 3 of April, so a period can be a run of weeks. `from` of `2026-03-W3` with `to` of `2026-03-W3` is a single week. A week outside 1 to 5 is a `400`. Reports echo `from` and `to` as months.
 * **Types:** the exact shapes are in [`shared/types.ts`](../shared/types.ts).
 
 ## Contents
@@ -119,7 +119,7 @@ For `headline` and `hosts`, `amount` is the **rate** and `riderCost` is required
 
 `riderItems` is how many items the [rider calculator](#rider-calculator) holds for the line. `0` means the rider cost was typed in. While it is above 0, `PUT /items/:id` must send the same `riderCost` (`400` otherwise): the cost can only change in the calculator.
 
-`isDj` is `true` for an individual [resident DJ](#resident-djs) (`category` is `resident` and `amount` is that DJ's rate), and `false` for every other line, including an older lump-sum Resident DJs line. Lines created here are never DJs: use the resident DJ endpoints for those.
+`slots` (1 to 14) is the number of slots (nights) of a resident DJ line, and is `1` on every other line. `isDj` is `true` for an individual [resident DJ](#resident-djs) (`category` is `resident` and `amount` is that DJ's rate), and `false` for every other line, including an older lump-sum Resident DJs line. Lines created here are never DJs: use the resident DJ endpoints for those.
 
 ### `POST /api/orgs/:org/weeks/:id/items`
 Body:
@@ -212,14 +212,14 @@ A DJ can be in a week once, whatever the capitalisation of the name (`409 "DJ A 
 
 #### `POST /api/orgs/:org/weeks/:id/resident-djs`
 ```json
-{ "name": "DJ Alpha", "rate": 3000, "notes": "" }
+{ "name": "DJ Alpha", "rate": 3000, "notes": "", "slots": 2 }
 ```
-`name` is required (up to 200 characters). `rate` is required, 0 to 1,000,000,000 (`0` is allowed). Returns `201` and the line (`isDj: true`).
+`name` is required (up to 200 characters). `rate` is required, 0 to 1,000,000,000 (`0` is allowed). `slots` is optional, a whole number from 1 to 14 (the nights the DJ plays in the week; default 1); it never changes what the DJ is paid. Returns `201` and the line (`isDj: true`, `slots`). `PUT /items/:id` and `PUT /recurring/:id` accept `slots` too, and change it only on a DJ line (a request without `slots` leaves them alone).
 
 #### `POST /api/orgs/:org/weeks/:id/resident-djs/import?dryRun=1`
-Bulk import. Send an **`.xlsx` or `.csv`** file as the raw request body (`Content-Type: application/octet-stream`, up to 2 MB, up to 200 DJs). The file needs a header row with a **Name** (or **DJ**) column and a **Rate** (or **Fee**, **Amount**) column; **Notes** is optional. A title above the header is fine. CSV can use commas, semicolons or tabs. Rates can be written `1500`, `R1 500,50` or `1,500.50`.
+Bulk import. Send an **`.xlsx` or `.csv`** file as the raw request body (`Content-Type: application/octet-stream`, up to 2 MB, up to 200 DJs). The file needs a header row with a **Name** (or **DJ**) column and a **Rate** (or **Fee**, **Amount**) column; **Notes** and **Slots** (or **Nights**, a whole number from 1 to 14) are optional. A title above the header is fine. CSV can use commas, semicolons or tabs. Rates can be written `1500`, `R1 500,50` or `1,500.50`.
 
-New DJs are added, DJs already in the week get the new rate (and notes, if given), and no DJ is removed. The DJs are put in the order of the file, ahead of any DJs that were already there but are not in it. **Importing into a week also deletes that week's lump-sum Resident DJs lines** (`category` `resident`, `isDj` false, such as the recurring Resident DJs cost copied into the week), so only the DJs make up the cost. Importing into the recurring list does not touch the recurring cost. Repeated names and unreadable rows are skipped and reported in `warnings`. All or nothing: a database error saves none.
+New DJs are added, DJs already in the week get the new rate (and notes and slots, if given), and no DJ is removed. An empty or missing Slots keeps a listed DJ's slots (1 for a new DJ); a number outside 1 to 14 skips the row. Each row of the preview has `slots` and, for a DJ already listed, `currentSlots`. The DJs are put in the order of the file, ahead of any DJs that were already there but are not in it. **Importing into a week also deletes that week's lump-sum Resident DJs lines** (`category` `resident`, `isDj` false, such as the recurring Resident DJs cost copied into the week), so only the DJs make up the cost. Importing into the recurring list does not touch the recurring cost. Repeated names and unreadable rows are skipped and reported in `warnings`. All or nothing: a database error saves none.
 
 With `dryRun=1` nothing is saved. The response is the same either way:
 ```json
@@ -322,6 +322,19 @@ Spend by name (case-insensitive), highest first. `limit` is 1 to 100.
 [ { "name": "Maphorisa", "total": 80000, "riderTotal": 4000, "count": 2 } ]
 ```
 `total` is the sum of rates (or costs); `riderTotal` is the sum of rider costs.
+
+### `GET /api/orgs/:org/reports/dj-slots?from=…&to=…`
+How many slots each resident DJ played in the period, and in how many weeks. A slot is one night, as entered on the DJ's line (`slots`, default 1). Names are matched without regard to capitalisation. Most slots first, then most weeks, then by name. `from` and `to` may be months or weeks (see the Periods note at the top of this page).
+```json
+{
+  "from": "2026-11", "to": "2026-12",
+  "rows": [
+    { "name": "DJ Alpha", "slots": 7, "weeks": 4, "byOrg": { "felice": { "slots": 7, "weeks": 4 } } }
+  ],
+  "totals": { "slots": 7, "weeks": 4, "djs": 1, "byOrg": { "felice": { "slots": 7, "weeks": 4, "djs": 1 } } }
+}
+```
+`weeks` is the weeks a DJ was booked in. `totals.djs` is the number of DJs with at least one slot. `byOrg` always has an entry for every organisation in the report, with zeros when it has none.
 
 ### `GET /api/orgs/:org/reports/resident-bookings?from=…&to=…`
 How many times each resident DJ was booked in each month. **One booking is one week a DJ is on.** Names are matched without regard to capitalisation. Lump-sum Resident DJs lines have no names and are not counted. Most booked first, then by name.
@@ -530,6 +543,9 @@ Same shape as the single-organisation summary, with `byOrg` filled in for every 
 
 ### `GET /api/master/top?from=…&to=…&category=…&limit=…`
 Top spend by name across both companies.
+
+### `GET /api/master/dj-slots?from=…&to=…`
+Slots played by each resident DJ across both companies, in the [same shape](#get-apiorgsorgreportsdj-slotsfromto) as a single company's. A DJ who plays for both is one row, with the split in `byOrg`, and `totals.byOrg` has each company's slots, weeks and DJs.
 
 ### `GET /api/master/resident-bookings?from=…&to=…`
 Resident DJ bookings per month across both companies, in the [same shape](#get-apiorgsorgreportsresident-bookingsfromto) as a single company's. A DJ booked by both companies in the same week counts as two bookings.
