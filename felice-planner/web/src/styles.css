@@ -1056,3 +1056,64 @@ td.alloc-over {
     grid-column: 1 / -1;
   }
 }
+
+/* On a phone the period controls fold away behind one line, and open into a tidy panel. */
+.phone-collapse {
+  width: 100%;
+}
+.phone-collapse-button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  background: #fff;
+  border: 1px solid #c3c8d4;
+  border-radius: 10px;
+  text-align: left;
+}
+.phone-collapse-button strong {
+  flex: 1;
+}
+.phone-collapse > div[id] {
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  background: #fff;
+  border: 1px solid #e1e4ec;
+  border-radius: 10px;
+}
+.phone-collapse .period-filter {
+  flex-direction: column;
+  align-items: stretch;
+}
+/* A label and its field on one row; the quick-period buttons slide sideways in one row instead of wrapping. */
+.phone-collapse .period {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem 0.5rem;
+}
+.phone-collapse .period.weeks {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.phone-collapse .period label {
+  margin: 0;
+}
+.phone-collapse .period-presets {
+  grid-column: 1 / -1;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+.phone-collapse .period-presets .chip {
+  flex: none;
+}
+.phone-collapse .period .month-field {
+  display: flex;
+  min-width: 0;
+}
+.phone-collapse .period .month-field select {
+  flex: 1;
+  min-width: 0;
+}

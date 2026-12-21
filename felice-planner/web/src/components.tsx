@@ -1,6 +1,7 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { MONTH_NAMES, parseMonthKey, monthKey } from '../../shared/categories.ts';
-import { isWeekly, lastMonths, toMonthly, toWeekly, yearToDate, type Period } from './lib.ts';
+import { NARROW_QUERY, useMediaQuery } from './responsive.ts';
+import { describePeriod, isWeekly, lastMonths, toMonthly, toWeekly, yearToDate, type Period } from './lib.ts';
 
 /**
  * True when the browser has a real month picker. Chrome, Edge and iOS Safari do. Firefox and some
@@ -71,7 +72,30 @@ const PRESETS: { label: string; get: () => Period }[] = [
   { label: 'Year to date', get: yearToDate },
 ];
 
-export function PeriodPicker({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {
+/**
+ * On a phone the period controls take a lot of room, so they fold away behind one line that says what is chosen, and open
+ * when it is pressed. On a wide screen the controls are simply shown.
+ */
+function PhoneCollapse({ period, children }: { period: Period; children: ReactNode }) {
+  const phone = useMediaQuery(NARROW_QUERY);
+  const [open, setOpen] = useState(false);
+  const panel = useId();
+  if (!phone) return <>{children}</>;
+  return (
+    <div className="phone-collapse">
+      <button type="button" className="phone-collapse-button" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((o) => !o)}>
+        <span className="muted">Period</span> <strong>{describePeriod(period)}</strong>
+        <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+      </button>
+      <div id={panel} hidden={!open}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** The period fields, without the phone fold-away: the part PeriodPicker and PeriodFilter share. */
+function PeriodFields({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {
   const id = useId();
   return (
     <fieldset className="period">
@@ -108,6 +132,15 @@ export function PeriodPicker({ value, onChange }: { value: Period; onChange: (p:
   );
 }
 
+/** Chooses a period of months. Folds away behind a one-line summary on a phone. */
+export function PeriodPicker({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {
+  return (
+    <PhoneCollapse period={value}>
+      <PeriodFields value={value} onChange={onChange} />
+    </PhoneCollapse>
+  );
+}
+
 const WEEK_NUMBERS = [1, 2, 3, 4, 5] as const;
 
 /** A run of weeks: from a week of one month to a week of another (or the same) month. */
@@ -136,7 +169,7 @@ function WeekRangePicker({ value, onChange }: { value: Period; onChange: (p: Per
     </select>
   );
   return (
-    <fieldset className="period">
+    <fieldset className="period weeks">
       <legend>Weeks</legend>
       <label htmlFor={`${id}-from`}>From</label>
       <MonthField id={`${id}-from`} label="From" value={value.from} max={value.to} onChange={(m) => setFrom(m, fromWeek)} />
@@ -155,18 +188,20 @@ function WeekRangePicker({ value, onChange }: { value: Period; onChange: (p: Per
 export function PeriodFilter({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {
   const weekly = isWeekly(value);
   return (
-    <div className="period-filter">
-      <Toggle
-        label="Show"
-        value={weekly ? 'week' : 'month'}
-        options={[
-          { value: 'month', label: 'By month' },
-          { value: 'week', label: 'By week' },
-        ]}
-        onChange={(mode) => onChange(mode === 'week' ? toWeekly(value) : toMonthly(value))}
-      />
-      {weekly ? <WeekRangePicker value={value} onChange={onChange} /> : <PeriodPicker value={value} onChange={onChange} />}
-    </div>
+    <PhoneCollapse period={value}>
+      <div className="period-filter">
+        <Toggle
+          label="Show"
+          value={weekly ? 'week' : 'month'}
+          options={[
+            { value: 'month', label: 'By month' },
+            { value: 'week', label: 'By week' },
+          ]}
+          onChange={(mode) => onChange(mode === 'week' ? toWeekly(value) : toMonthly(value))}
+        />
+        {weekly ? <WeekRangePicker value={value} onChange={onChange} /> : <PeriodFields value={value} onChange={onChange} />}
+      </div>
+    </PhoneCollapse>
   );
 }
 

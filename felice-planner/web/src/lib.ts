@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { addMonths, monthKey } from '../../shared/categories.ts';
+import { addMonths, monthKey, monthLabel, parseMonthKey, weekLabel } from '../../shared/categories.ts';
 
 const zar0 = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 });
 const zar2 = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', minimumFractionDigits: 2 });
@@ -24,6 +24,17 @@ export const isWeekly = (p: Period) => p.fromWeek !== undefined && p.toWeek !== 
 /** The period as the reports take it: "YYYY-MM", or "YYYY-MM-W2" at an end that names a week. */
 export function periodArgs(p: Period): { from: string; to: string } {
   return isWeekly(p) ? { from: `${p.from}-W${p.fromWeek}`, to: `${p.to}-W${p.toWeek}` } : { from: p.from, to: p.to };
+}
+
+/** The period in words, short enough for a button: "Jan 2026 – Dec 2026", "Mar 2026", or with weeks "Mar 2026 W2 – Apr 2026 W3". */
+export function describePeriod(p: Period): string {
+  const end = (month: string, week: number | undefined) => {
+    const { year, month: m } = parseMonthKey(month)!;
+    return week === undefined ? monthLabel(year, m, true) : weekLabel(year, m, week, true);
+  };
+  const from = end(p.from, p.fromWeek);
+  const to = end(p.to, p.toWeek);
+  return from === to ? from : `${from} – ${to}`;
 }
 
 /** The whole of the period's last month, as weeks: a starting point for choosing weeks. */
