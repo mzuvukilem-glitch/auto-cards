@@ -1,7 +1,7 @@
 # Alur & Felice Planner: one container serves the API and the built web app.
 # The folder layout inside the image matches the repository, because the server finds web/dist at ../../web/dist.
 
-FROM node:24-slim AS build
+FROM node:26-slim AS build
 WORKDIR /app
 # Dependencies first, so this layer is reused when only source files change.
 COPY package.json package-lock.json .npmrc ./
@@ -11,7 +11,7 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM node:24-slim
+FROM node:26-slim
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app .
