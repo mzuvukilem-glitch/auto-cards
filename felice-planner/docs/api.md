@@ -119,7 +119,7 @@ For `headline` and `hosts`, `amount` is the **rate** and `riderCost` is required
 
 `riderItems` is how many items the [rider calculator](#rider-calculator) holds for the line. `0` means the rider cost was typed in. While it is above 0, `PUT /items/:id` must send the same `riderCost` (`400` otherwise): the cost can only change in the calculator.
 
-`slots` (1 to 14) is the number of slots (nights) of a resident DJ line, and is `1` on every other line. `isDj` is `true` for an individual [resident DJ](#resident-djs) (`category` is `resident` and `amount` is that DJ's rate), and `false` for every other line, including an older lump-sum Resident DJs line. Lines created here are never DJs: use the resident DJ endpoints for those.
+`slots` (1 to 14) is the number of slots (nights) of a resident DJ line, and is `1` on every other line. `isDj` is `true` for an individual [resident DJ](#resident-djs) (`category` is `resident`). For a DJ, `rate` is the rate for **one slot** and `amount` is what the DJ is paid for the week: `rate` times `slots`. In a request that creates or changes a DJ line, `amount` (or `rate` on the DJ endpoints) is the rate for one slot, and the pay is worked out from it, and `false` for every other line, including an older lump-sum Resident DJs line. Lines created here are never DJs: use the resident DJ endpoints for those.
 
 ### `POST /api/orgs/:org/weeks/:id/items`
 Body:
@@ -214,7 +214,7 @@ A DJ can be in a week once, whatever the capitalisation of the name (`409 "DJ A 
 ```json
 { "name": "DJ Alpha", "rate": 3000, "notes": "", "slots": 2 }
 ```
-`name` is required (up to 200 characters). `rate` is required, 0 to 1,000,000,000 (`0` is allowed). `slots` is optional, a whole number from 1 to 14 (the nights the DJ plays in the week; default 1); it never changes what the DJ is paid. Returns `201` and the line (`isDj: true`, `slots`). `PUT /items/:id` and `PUT /recurring/:id` accept `slots` too, and change it only on a DJ line (a request without `slots` leaves them alone).
+`name` is required (up to 200 characters). `rate` is required, 0 to 1,000,000,000 (`0` is allowed). `slots` is optional, a whole number from 1 to 14 (the nights the DJ plays in the week; default 1); the DJ is paid `rate` times `slots`. Returns `201` and the line (`isDj: true`, `rate`, `slots`, and `amount` = `rate` x `slots`). `PUT /items/:id` and `PUT /recurring/:id` accept `slots` too, and change it only on a DJ line (a request without `slots` leaves them alone).
 
 #### `POST /api/orgs/:org/weeks/:id/resident-djs/import?dryRun=1`
 Bulk import. Send an **`.xlsx` or `.csv`** file as the raw request body (`Content-Type: application/octet-stream`, up to 2 MB, up to 200 DJs). The file needs a header row with a **Name** (or **DJ**) column and a **Rate** (or **Fee**, **Amount**) column; **Notes** and **Slots** (or **Nights**, a whole number from 1 to 14) are optional. A title above the header is fine. CSV can use commas, semicolons or tabs. Rates can be written `1500`, `R1 500,50` or `1,500.50`.
@@ -265,13 +265,13 @@ The week's hosts and promoters in the order they were added or imported, in **ba
 Payment schedules as a workbook with **a tab per week** of the month (`:month` is `YYYY-MM`), for importing into Google Sheets (**File → Import → Upload**). The first is resident DJs only and the second hosts & promoters only, so the two are never mixed. Without `?week` every week of the month that has someone to pay gets a tab; with `?week=2` (1 to 5) only that week's tab, to add to the month's spreadsheet as the weeks go by. Each tab is the same batched schedule as the week's `.xlsx` download, with an empty **Paid** column. A month or week with nobody to pay answers a workbook with a note instead of an error. The app does not connect to Google.
 
 #### `GET /api/orgs/:org/weeks/:id/payment-schedule`
-The week's DJs in the order they were added or imported (the order of the import file), in **batches of 5** for a bulk payment. Only DJ rates are included; rider costs are separate lines.
+The week's DJs in the order they were added or imported (the order of the import file), in **batches of 5** for a bulk payment. Each DJ is paid their rate for one slot times their slots; rider costs are separate lines. Every row carries the `slots` and the `rate` (for one slot) that make up its `amount`.
 ```json
 {
   "weekId": 1, "label": "November 2026 W1", "batchSize": 5, "count": 6, "total": 9700.5,
   "batches": [
-    { "batchNo": 1, "total": 8700.5, "payments": [{ "no": 1, "name": "DJ Alpha", "amount": 3200, "notes": "" }] },
-    { "batchNo": 2, "total": 1000, "payments": [{ "no": 6, "name": "DJ Foxtrot", "amount": 1000, "notes": "" }] }
+    { "batchNo": 1, "total": 8700.5, "payments": [{ "no": 1, "name": "DJ Alpha", "amount": 3200, "notes": "", "slots": 2, "rate": 1600 }] },
+    { "batchNo": 2, "total": 1000, "payments": [{ "no": 6, "name": "DJ Foxtrot", "amount": 1000, "notes": "", "slots": 1, "rate": 1000 }] }
   ]
 }
 ```

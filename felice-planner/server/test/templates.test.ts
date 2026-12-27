@@ -106,7 +106,7 @@ describe('import templates', () => {
     const { djs } = await parseResidentDjs(await build('resident-djs'));
     const done = felice.repo.importResidentDjs(week.id, djs);
     assert.equal(done.added, 6);
-    assert.equal(felice.repo.weekSummaries(202611, 202611)[0]!.byCategory.resident, 1500 + 1200 + 1000 + 1000 + 800 + 800);
+    assert.equal(felice.repo.weekSummaries(202611, 202611)[0]!.byCategory.resident, 1500 * 2 + 1200 + 1000 + 1000 + 800 + 800);
     assert.equal(felice.repo.importRecurringDjs(djs).added, 6);
   });
 

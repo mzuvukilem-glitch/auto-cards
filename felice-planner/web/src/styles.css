@@ -1,11 +1,25 @@
 :root {
-  --bg: #f4f5f9;
+  /* A warm nude page with crisp white cards, and a neutral charcoal menu that favours neither company. */
+  --bg: #f6f2ee;
   --surface: #ffffff;
-  --text: #1e2230;
-  --muted: #5b6275;
-  --border: #dfe2ea;
-  --accent: #4338ca;
-  --accent-soft: #eef0ff;
+  --text: #1f2430;
+  --muted: #5f6470;
+  --border: #e6dfd7;
+  /* SoireeHQ: midnight and gold. Gold is for decoration on light surfaces and for text on midnight; text on light uses deep gold. */
+  --midnight: #0b1230;
+  --midnight-soft: #141c3f;
+  --gold: #d4af37;
+  --gold-light: #ecd27a;
+  --gold-deep: #8a6a0b;
+  --gold-soft: #f7efd2;
+  --ink: var(--midnight);
+  /* Accent for buttons, active items and links. Midnight until a company is open: see ".themed" below. */
+  --accent: var(--midnight-soft);
+  --accent-soft: var(--gold-soft);
+  --accent-strong: var(--midnight);
+  --primary-border: var(--gold);
+  --nav-active: rgba(212, 175, 55, 0.2);
+  --nav-active-text: var(--gold-light);
   --danger: #b91c1c;
   --up: #b91c1c;
   --down: #047857;
@@ -14,6 +28,39 @@
   font-size: 15px;
   color: var(--text);
   background: var(--bg);
+}
+
+/*
+ * Inside a company's pages the app takes that company's colour (the shell gets --org from the organisation's colour).
+ * The deeper shade is used wherever white text sits on the colour, so it stays readable.
+ */
+.shell.themed {
+  --primary-border: var(--accent);
+  --nav-active-text: #fff;
+  --accent: color-mix(in srgb, var(--org) 80%, #000);
+  --accent-strong: color-mix(in srgb, var(--org) 62%, #000);
+  --accent-soft: color-mix(in srgb, var(--org) 13%, #fff);
+  --nav-active: color-mix(in srgb, var(--org) 55%, var(--ink));
+}
+.shell.themed .sidebar {
+  border-top: 4px solid var(--org);
+}
+.shell.themed .topbar {
+  border-bottom: 3px solid var(--org);
+}
+/* The home pages (no company open) wear gold on midnight. */
+.shell:not(.themed) .sidebar {
+  border-top: 4px solid var(--gold);
+}
+.shell:not(.themed) .topbar {
+  border-bottom: 3px solid var(--gold);
+}
+.shell:not(.themed) .kpi {
+  border-top: 3px solid var(--gold);
+}
+/* Felice's azul blue is the colour of its links. */
+.shell[data-org='felice'] {
+  --link: #1d4ed8;
 }
 
 * {
@@ -43,11 +90,12 @@ h3 {
 }
 
 a {
-  color: var(--accent);
+  /* --link is only set where a company wants its own link colour; otherwise links take the accent. */
+  color: var(--link, var(--accent));
 }
 
 :focus-visible {
-  outline: 3px solid #818cf8;
+  outline: 3px solid color-mix(in srgb, var(--accent) 55%, #fff);
   outline-offset: 2px;
 }
 
@@ -85,8 +133,8 @@ a {
 }
 
 .sidebar {
-  background: #1e1b4b;
-  color: #e0e7ff;
+  background: var(--ink);
+  color: #e8ebf2;
   padding: 1.25rem 0.75rem;
   display: flex;
   flex-direction: column;
@@ -115,8 +163,8 @@ a {
   gap: 0.5rem;
   height: var(--topbar-height);
   padding: 0 0.5rem;
-  background: #1e1b4b;
-  color: #e0e7ff;
+  background: var(--ink);
+  color: #e8ebf2;
 }
 
 .topbar-title {
@@ -124,9 +172,8 @@ a {
 }
 
 .topbar-title span {
-  font-weight: 400;
-  opacity: 0.75;
-  margin-left: 0.25rem;
+  font-weight: 700;
+  color: var(--gold);
 }
 
 .menu-button {
@@ -185,9 +232,11 @@ a {
 }
 .brand span,
 .login-card h1 span {
-  font-weight: 400;
-  opacity: 0.75;
-  margin-left: 0.25rem;
+  font-weight: 700;
+  color: var(--gold);
+}
+.login-card h1 span {
+  color: var(--gold-deep);
 }
 
 .sidebar ul {
@@ -208,12 +257,13 @@ a {
   background: rgba(255, 255, 255, 0.08);
 }
 .sidebar nav a.active {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--nav-active);
+  color: var(--nav-active-text);
   font-weight: 600;
 }
 .signout {
   margin-top: auto;
-  color: #c7d2fe;
+  color: #c3cad8;
 }
 
 main {
@@ -338,7 +388,7 @@ button,
 }
 button:hover,
 .button:hover {
-  background: #f1f2f6;
+  background: #f1ede8;
 }
 button:disabled {
   opacity: 0.55;
@@ -346,11 +396,11 @@ button:disabled {
 }
 .primary {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: var(--primary-border);
   color: #fff;
 }
 .primary:hover {
-  background: #3730a3;
+  background: var(--accent-strong);
 }
 .danger {
   color: var(--danger);
@@ -626,16 +676,21 @@ tfoot td {
   min-height: 100vh;
   min-height: 100dvh;
   padding: 1rem;
+  background: radial-gradient(ellipse at 50% 0%, #1d2866 0%, var(--midnight) 60%);
 }
 .login-card {
   width: min(380px, 100%);
   display: grid;
   gap: 0.5rem;
   padding: 2rem;
+  border: none;
+  border-top: 4px solid var(--gold);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
 }
 .login-card h1 {
   padding: 0;
-  color: var(--accent);
+  font-size: 1.6rem;
+  color: var(--midnight);
 }
 .login-card button {
   margin-top: 0.5rem;

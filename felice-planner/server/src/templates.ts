@@ -27,7 +27,7 @@ async function toBuffer(wb: ExcelJS.Workbook): Promise<Buffer> {
 
 function newWorkbook(): ExcelJS.Workbook {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Alur & Felice Planner';
+  wb.creator = 'SoireeHQ';
   wb.created = new Date();
   return wb;
 }

@@ -158,7 +158,7 @@ function DashboardBody({
                 <XAxis dataKey="label" fontSize={11} interval="preserveStartEnd" />
                 <YAxis tickFormatter={moneyCompact} fontSize={12} width={56} />
                 <Tooltip formatter={tooltipMoney} />
-                <Line type="monotone" dataKey="total" name="Week total" stroke="#4338ca" strokeWidth={2} dot={{ r: 3 }} />
+                <Line type="monotone" dataKey="total" name="Week total" stroke="var(--accent)" strokeWidth={2} dot={{ r: 3 }} />
               </LineChart>
             </ResponsiveContainer>
           </figure>

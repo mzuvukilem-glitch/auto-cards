@@ -1,6 +1,6 @@
 # User guide
 
-How to use **Alur & Felice Planner** to plan weekly costs, keep recurring costs up to date, and report on Felice, Alur, or both together.
+How to use **SoireeHQ** to plan weekly costs, keep recurring costs up to date, and report on Felice, Alur, or both together.
 
 ## Contents
 
@@ -58,6 +58,8 @@ The choice you are in is highlighted. A logo next to each page heading tells you
 
 Each company's data is completely separate. Changing a figure in Felice never changes Alur.
 
+**Colours.** The app shows which company you are in: inside Felice the buttons, the selected menu item and the links are turquoise (with azul blue links), and inside Alur they are deep plum. The master pages are neutral, and show Felice's bars in turquoise and Alur's in plum. Cost categories (Headline Acts, Resident DJs and so on) have their own colours that are never turquoise or plum, so a company is never mistaken for a category.
+
 **On a computer** the menu is locked to the left of the screen: it stays in place while you scroll, and is always there.
 
 **On a phone or small tablet** (a screen about 900 pixels wide or narrower) the menu is hidden so the page gets the whole screen. A bar at the top has a **☰** button:
@@ -88,16 +90,16 @@ To add a line, use the form at the bottom of the category: fill in the fields an
 |---|---|
 | Headline Acts | **Name, Rate and Rider cost.** All three are required. |
 | Hosts & Promoters | **Name, Rate and Rider cost.** All three are required. |
-| Resident DJs | **Name, Rate and Slots** for each DJ, one line per DJ. See [Resident DJs](#resident-djs). |
+| Resident DJs | **Name, Rate (for one slot) and Slots** for each DJ, one line per DJ. See [Resident DJs](#resident-djs). |
 | Rider Costs, Standard Costs, Physical Marketing, Social Media, Other | Name and Amount. |
 
 ### Resident DJs
 
 Each week lists its resident DJs one by one, each with a **Rate**. **The Resident DJs cost is the total of those rates**, so it always matches the DJs you can see. The week total, the dashboard and every report follow from it.
 
-**Add a DJ by hand.** In the Resident DJs box, type the **Name** and **Rate** and press **Add**. To change a rate or a name, click it, change it and click away. Press **✕** to remove a DJ from the week. A DJ can be in a week once (names are compared without regard to capital letters); if a DJ plays two nights in one week, enter one line with the combined rate and put **2** in **Slots**.
+**Add a DJ by hand.** In the Resident DJs box, type the **Name**, the **Rate** (for one slot) and the **Slots**, and press **Add**. The **Pay** column shows what the DJ will be paid: the rate times the slots. To change a rate, the slots or a name, click it, change it and click away. Press **✕** to remove a DJ from the week. A DJ can be in a week once (names are compared without regard to capital letters); if a DJ plays two nights in one week, enter the rate for one night and put **2** in **Slots**.
 
-**Slots.** A **slot** is one night a DJ plays. Each DJ line has a **Slots** number from 1 to 14, which starts at 1 (so every DJ you already had counts as one slot until you change it). Slots are only counted: they never change what a DJ is paid, which is the **Rate** on the line. The dashboards add the slots up for any period (see [Dashboard](#5-dashboard)). Recurring DJs have slots too, and every new week starts with them. In a file import, an optional **Slots** (or **Nights**) column sets them; leave a cell empty to keep the DJ's slots as they are.
+**Slots.** A **slot** is one night a DJ plays. Each DJ line has a **Slots** number from 1 to 14, which starts at 1 (so every DJ you already had counts as one slot until you change it). **A DJ is paid the rate times the slots**: R 1 500 a slot for 2 slots is R 3 000. That amount is what goes into the week's Resident DJs cost, the dashboards, the reports and the payment schedule, so they always agree. Payments made before slots existed are unchanged (they have one slot). The dashboards add the slots up for any period (see [Dashboard](#5-dashboard)). Recurring DJs have slots too, and every new week starts with them. In a file import, an optional **Slots** (or **Nights**) column sets them; leave a cell empty to keep the DJ's slots as they are.
 
 **Import many DJs at once.** Under the DJs, use **Import resident DJs from a file**, which also offers a template with examples (**Excel** or **CSV**) to start from:
 1. Prepare an Excel (.xlsx) or CSV file. The top row needs a **Name** column and a **Rate** column (**Fee** or **Amount** also work). **Notes** is optional. Rates can be written `1500`, `R1 500,50` or `1,500.50`.
@@ -108,7 +110,7 @@ Each week lists its resident DJs one by one, each with a **Rate**. **The Residen
 
 **Importing DJs into a week takes the lump-sum line out of that week.** The recurring Resident DJs cost is copied into each new week as a lump-sum line. When you import the week's DJs from a file, that line is **removed from that week**, so only the DJs make up the Resident DJs cost. The preview tells you the amount that will go. The recurring list itself is not changed, and neither are other weeks. DJs are listed (and paid) in the order of the file.
 
-**Pay the DJs in batches.** Under the DJs, the **Payment schedule** lists the week's DJs in the same order as the DJ list in **batches of 5**, with a total for each batch and a grand total to pay. Press **Download .xlsx** for a file you can send on: one block per batch, with the totals and an empty **Paid** column to tick off. The schedule is built from the week as it is now, so it always matches. It covers the DJ rates only; riders are separate lines.
+**Pay the DJs in batches.** Under the DJs, the **Payment schedule** lists the week's DJs in the same order as the DJ list in **batches of 5**, with a total for each batch and a grand total to pay. Press **Download .xlsx** for a file you can send on: one block per batch, with the totals and an empty **Paid** column to tick off. The schedule is built from the week as it is now, so it always matches. Each DJ is paid their rate for one slot times their slots, and the schedule shows the **Slots** and the **Rate per slot** beside each **Amount** (in the Excel file they are the last two columns, so the other columns stay where they were). It covers the DJ pay only; riders are separate lines.
 
 **Standing DJs.** DJs you book most weeks can also go on the [Recurring costs](#4-recurring-costs) page. They are added to each new week as that week's own DJs, which you can then remove, add to or re-rate for that week without changing the standing list.
 

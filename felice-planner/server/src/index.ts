@@ -14,7 +14,7 @@ function readConfig(): ServerConfig {
 const cfg = readConfig();
 const db = openDb(dbPath());
 const server = createApp(cfg, db, undefined, backupDir()).listen(cfg.port, cfg.host, () => {
-  console.log(`Alur & Felice Planner API listening on http://${cfg.host}:${cfg.port}`);
+  console.log(`SoireeHQ API listening on http://${cfg.host}:${cfg.port}`);
 });
 
 const shutdown = () => {

@@ -31,7 +31,7 @@ export function LoginPage({ onSignedIn }: { onSignedIn: () => void }) {
           ))}
         </div>
         <h1>
-          Alur &amp; Felice<span>Planner</span>
+          Soiree<span>HQ</span>
         </h1>
         <p className="muted">Marketing and entertainment budget planner</p>
         <label htmlFor="password">Password</label>

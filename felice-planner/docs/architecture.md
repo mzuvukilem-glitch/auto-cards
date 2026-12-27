@@ -1,6 +1,6 @@
 # Architecture
 
-Alur & Felice Planner is a web application for planning and reporting weekly event costs for two sister companies, **Felice** and **Alur**. Each company has its own planner, recurring costs, dashboard, reports, comparisons and Excel import/export, and can compare its plan with the **actual expenditure** imported each week. A **master view** combines both, read-only.
+SoireeHQ is a web application for planning and reporting weekly event costs for two sister companies, **Felice** and **Alur**. Each company has its own planner, recurring costs, dashboard, reports, comparisons and Excel import/export, and can compare its plan with the **actual expenditure** imported each week. A **master view** combines both, read-only.
 
 ![System architecture](architecture.svg)
 
@@ -39,7 +39,7 @@ Alur & Felice Planner is a web application for planning and reporting weekly eve
 flowchart LR
     user["Planner user<br/>(one shared password)"]
     excel["Excel files<br/>.xlsx"]
-    subgraph app["Alur & Felice Planner"]
+    subgraph app["SoireeHQ"]
         spa["React single-page app<br/>(browser)"]
         api["Express API<br/>(Node.js)"]
         db[("SQLite database<br/>planner.db")]
@@ -109,6 +109,7 @@ flowchart TB
 | Part | Responsibility |
 |---|---|
 | `App.tsx` | Sign-in gate, sidebar with the organisation switcher, the route table. Loads the organisation list once after sign-in. On a narrow screen (`max-width: 900px`) the sidebar is an off-canvas drawer opened by a button in a top bar or by a swipe from the left edge, and closed by the page behind it, Escape, a swipe or choosing a page; on a wide screen it is fixed to the left edge. |
+| `styles.css` (theme) | Colours are CSS variables. Inside a company's pages `App.tsx` puts the organisation's colour on the shell as `--org` and adds `themed`, and the accent is derived from it (`color-mix`, 80% of the colour with 20% black, so white text on it stays readable). A company's colour is `organisations.color` (Felice turquoise `#0b8a8f`, Alur deep plum `#5b1f52`); `openDb` moves a company still on its old default colour to the new one. Cost-category colours are in `shared/categories.ts` and avoid the company hues. |
 | `responsive.ts` | `useMediaQuery` and `useEdgeSwipe`: the narrow-screen test and the swipe gestures that open and close the drawer (a swipe is at least 60 px sideways and mostly horizontal; opening starts within 24 px of the left edge). |
 | `djslots.tsx` | The *Resident DJ slots* card of the dashboards: slots per DJ for a period, with a column per organisation in the combined view. |
 | `org.tsx` | `OrgLayout` reads `:org` from the URL and provides `useOrg()` (the organisation, its API client, a link helper). It is keyed by the organisation, so switching company remounts the page and no state can leak across. |
@@ -254,7 +255,7 @@ erDiagram
 |---|---|
 | `organisations` | Created on first start: Felice and Alur. To add a company, add a row to the list in `server/src/db.ts` and restart. |
 | `weeks` | `week_no` is 1 to 5 within a month. **Unique per organisation, year, month and week number**, so both companies can have "November W1". Deleting a week deletes its items (`ON DELETE CASCADE`). |
-| `items` | One cost line in a week. `category` is one of the eight keys below. `slots` (1 to 14, default 1) is the nights a resident DJ plays in the week; it is only used on `dj = 1` lines and never affects an amount. |
+| `items` | One cost line in a week. `category` is one of the eight keys below. `slots` (1 to 14, default 1) is the nights a resident DJ plays in the week; it is only used on `dj = 1` lines. For those lines `rate_cents` is the rate for one slot and `amount_cents` is what the DJ is paid for the week, `rate_cents` x `slots`, so every total, report and export keeps summing `amount_cents` and agrees with the payment schedule. `openDb` adds the column to older databases and keeps each line's amount. |
 | `recurring_items` | The standing costs added to every new week of an organisation. Only categories that can recur are accepted. A standing DJ has `slots` too, copied into each new week. |
 | `rider_prices` | An organisation's rider price list: item and cost including VAT. The name is unique per organisation, ignoring capitals. |
 | `budget_settings` | An organisation's budget adjustment in percent (-100 to 1000). One row per organisation; no row means no adjustment. Included in backups. |

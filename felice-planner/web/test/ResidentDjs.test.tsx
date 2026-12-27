@@ -7,7 +7,7 @@ import { api, type ItemInput } from '../src/api.ts';
 import type { LineActions } from '../src/ItemEditor.tsx';
 import { PaymentSchedulePanel, ResidentDjSection, djActions } from '../src/ResidentDjs.tsx';
 import { lineItem } from './fixtures.ts';
-import { deferred, fail, mockApi, txt, xlsx, zar } from './helpers.tsx';
+import { cells, deferred, fail, mockApi, txt, xlsx, zar } from './helpers.tsx';
 
 const dj = (id: number, name: string, amount: number) => lineItem({ id, category: 'resident', name, amount, isDj: true });
 const lump = (id: number, name: string, amount: number) => lineItem({ id, category: 'resident', name, amount, isDj: false });
@@ -26,7 +26,7 @@ function importResult(rows: DjImportRow[], extra: Partial<DjImportResult> = {}):
     ...extra,
   };
 }
-const row = (name: string, rate: number, status: DjImportRow['status'], currentRate: number | null = null, slots = 1, currentSlots: number | null = currentRate === null ? null : 1): DjImportRow => ({ name, rate, notes: '', slots, status, currentRate, currentSlots });
+const row = (name: string, rate: number, status: DjImportRow['status'], currentRate: number | null = null, slots = 1, currentSlots: number | null = currentRate === null ? null : 1): DjImportRow => ({ name, rate, notes: '', slots, total: rate * slots, status, currentRate, currentSlots });
 
 function makeActions(): LineActions & { add: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> } {
   return {
@@ -72,8 +72,8 @@ describe('ResidentDjSection', () => {
     render(<Section initial={[dj(1, 'zed', 900), dj(2, 'Alpha', 700), dj(3, 'bravo', 800)]} />);
     const names = screen.getAllByLabelText('Name').map((i) => (i as HTMLInputElement).value);
     expect(names).toEqual(['zed', 'Alpha', 'bravo']);
-    expect(screen.getByRole('columnheader', { name: 'Rate (R)' })).toBeTruthy();
-    expect(screen.getByText(/Add each DJ with their rate/)).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Rate per slot (R)' })).toBeTruthy();
+    expect(screen.getByText(/Add each DJ with their rate for one slot/)).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Lump-sum Resident DJs line' })).toBeNull();
   });
 
@@ -194,7 +194,7 @@ describe('importing DJs from a file', () => {
     await user.click(previewButton());
     await waitFor(() => expect(importList).toHaveBeenCalledWith(file, true));
     const text = txt(card());
-    expect(text).toContain(`Found 3 DJs with rates adding up to ${zar(2350)}: 1 new, 1 to update, 1 unchanged.`);
+    expect(text).toContain(`Found 3 DJs, paid ${zar(2350)} in total (rate times slots): 1 new, 1 to update, 1 unchanged.`);
     expect(txt(within(card()).getByRole('row', { name: /Alpha/ }))).toContain(`Updated (now ${zar(700)}, 1 slot)`);
     expect(txt(within(card()).getByRole('row', { name: /Neo/ }))).toContain('Added');
     expect(txt(within(card()).getByRole('row', { name: /Zed/ }))).toContain('No change');
@@ -359,6 +359,28 @@ describe('PaymentSchedulePanel', () => {
     total: batches.reduce((s, b) => s + b.total, 0),
   });
 
+  it('shows each DJ\'s slots and rate for one slot next to what they are paid, and the batch total adds up', async () => {
+    mockApi({
+      'GET /orgs/felice/weeks/4/payment-schedule': schedule(2, [
+        {
+          batchNo: 1,
+          total: 4500,
+          payments: [
+            { no: 1, name: 'DJ Ann', amount: 4000, notes: '', slots: 4, rate: 1000 },
+            { no: 2, name: 'DJ Bob', amount: 500, notes: '', slots: 1, rate: 500 },
+          ],
+        },
+      ]),
+    });
+    render(<PaymentSchedulePanel api={orgApi} weekId={4} month={{ year: 2026, month: 11, weekNo: 1 }} signature="" />);
+    const row = await screen.findByRole('row', { name: /DJ Ann/ });
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['No.', 'DJ', 'Slots', 'Rate per slot', 'Amount']);
+    expect(cells(row)).toEqual(['1', 'DJ Ann', '4', zar(1000), zar(4000)]);
+    expect(cells(screen.getByRole('row', { name: /DJ Bob/ }))).toEqual(['2', 'DJ Bob', '1', zar(500), zar(500)]);
+    expect(cells(screen.getByRole('row', { name: /Batch 1 total/ }))).toEqual(['Batch 1 total', zar(4500)]);
+    expect(screen.getByText(/rate for one slot times their slots/)).toBeTruthy();
+    expect(txt(screen.getByText(/Total to pay/))).toContain(zar(4500));
+  });
   it('shows "Loading…" and then a message and no download when the week has no DJs', async () => {
     const pending = deferred<PaymentSchedule>();
     mockApi({ 'GET /orgs/felice/weeks/4/payment-schedule': () => pending.promise.then((d) => d) });

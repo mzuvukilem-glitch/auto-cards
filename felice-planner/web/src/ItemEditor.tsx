@@ -78,12 +78,17 @@ export function CategorySection<T extends LineItem>({
           <tr>
             <th scope="col">Name</th>
             <th scope="col" className="num">
-              {amountWord} (R)
+              {withSlots ? `${amountWord} per slot` : amountWord} (R)
             </th>
             {withSlots && (
-              <th scope="col" className="num">
-                Slots
-              </th>
+              <>
+                <th scope="col" className="num">
+                  Slots
+                </th>
+                <th scope="col" className="num">
+                  Pay (R)
+                </th>
+              </>
             )}
             {withRider && (
               <>
@@ -133,6 +138,9 @@ export function CategorySection<T extends LineItem>({
   );
 }
 
+/** The rate of a line: for a Resident DJ the rate for ONE slot (the line's amount is that times its slots), otherwise the amount. */
+const rateOf = (item: LineItem, withSlots: boolean) => (withSlots ? (item.rate ?? item.amount) : item.amount);
+
 /** Most slots (nights) a DJ can have in a week. */
 const MAX_SLOTS = 14;
 
@@ -171,7 +179,7 @@ function ItemRow({
   onDeleted: () => void;
 }) {
   const [name, setName] = useState(item.name);
-  const [amount, setAmount] = useState(String(item.amount));
+  const [amount, setAmount] = useState(String(rateOf(item, withSlots)));
   const [rider, setRider] = useState(String(item.riderCost));
   const [notes, setNotes] = useState(item.notes);
   const [slots, setSlots] = useState(String(item.slots ?? 1));
@@ -186,7 +194,7 @@ function ItemRow({
   // updates a rate). Each field has its own effect, so typing in one field is never overwritten by
   // another field's save finishing.
   useEffect(() => setName(item.name), [item.name]);
-  useEffect(() => setAmount(String(item.amount)), [item.amount]);
+  useEffect(() => setAmount(String(rateOf(item, withSlots))), [item.amount, item.rate, withSlots]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setRider(String(item.riderCost)), [item.riderCost]);
   useEffect(() => setNotes(item.notes), [item.notes]);
   useEffect(() => setSlots(String(item.slots ?? 1)), [item.slots]);
@@ -197,7 +205,7 @@ function ItemRow({
     const slotsValue = withSlots ? parseSlots(slots) : undefined;
     if (
       name.trim() === item.name &&
-      value === item.amount &&
+      value === rateOf(item, withSlots) &&
       riderValue === item.riderCost &&
       notes.trim() === item.notes &&
       (!withSlots || slotsValue === (item.slots ?? 1))
@@ -251,20 +259,24 @@ function ItemRow({
           />
         </td>
         {withSlots && (
-          <td className="num">
-            <input
-              aria-label={`Slots for ${item.name}`}
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={MAX_SLOTS}
-              step={1}
-              required
-              value={slots}
-              onChange={(e) => setSlots(e.target.value)}
-              onBlur={save}
-            />
-          </td>
+          <>
+            <td className="num">
+              <input
+                aria-label={`Slots for ${item.name}`}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={MAX_SLOTS}
+                step={1}
+                required
+                value={slots}
+                onChange={(e) => setSlots(e.target.value)}
+                onBlur={save}
+              />
+            </td>
+            {/* What the DJ is paid for the week, worked out as you type. */}
+            <td className="num strong">{money(Math.round((parseMoney(amount) ?? 0) * (parseSlots(slots) ?? 1) * 100) / 100)}</td>
+          </>
         )}
         {withRider && (
           <>
@@ -338,7 +350,7 @@ function ItemRow({
       )}
       {error && (
         <tr>
-          <td colSpan={4 + (withRider ? 2 : 0) + (withSlots ? 1 : 0)}>
+          <td colSpan={4 + (withRider ? 2 : 0) + (withSlots ? 2 : 0)}>
             <ErrorBanner message={error} />
           </td>
         </tr>
@@ -434,7 +446,7 @@ function AddItemForm({
         />
         <input
           aria-label={`New ${label} ${amountWord.toLowerCase()}`}
-          placeholder={amountWord}
+          placeholder={withSlots ? `${amountWord} per slot` : amountWord}
           type="number"
           inputMode="decimal"
           min={0}
@@ -446,6 +458,7 @@ function AddItemForm({
         {withSlots && (
           <input
             aria-label={`New ${label} slots`}
+            title="Slots: the nights played in the week"
             placeholder="Slots"
             type="number"
             inputMode="numeric"

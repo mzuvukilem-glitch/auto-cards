@@ -20,7 +20,7 @@ const secret = randomBytes(48).toString('base64url');
 writeFileSync(
   envPath,
   [
-    '# Alur & Felice Planner settings. Keep this file private.',
+    '# SoireeHQ settings. Keep this file private.',
     'PORT=4000',
     'HOST=127.0.0.1',
     `APP_PASSWORD=${password}`,

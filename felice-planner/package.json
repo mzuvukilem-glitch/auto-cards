@@ -2,7 +2,7 @@
   "name": "felice-planner",
   "version": "1.0.0",
   "private": true,
-  "description": "Felice Marketing and Entertainment weekly planner, dashboard and reporting",
+  "description": "SoireeHQ: weekly planning, dashboards and reporting for Felice and Alur",
   "workspaces": ["server", "web"],
   "scripts": {
     "dev": "concurrently -n api,web -c blue,green \"npm run dev -w server\" \"npm run dev -w web\"",

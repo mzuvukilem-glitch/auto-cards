@@ -1,4 +1,4 @@
-# Alur & Felice Planner
+# SoireeHQ
 
 A web app for planning and reporting the weekly event costs of two sister companies, **Felice** and **Alur**.
 

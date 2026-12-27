@@ -6,12 +6,12 @@ import { Card, ErrorBanner, Loading, TemplateLink } from './components.tsx';
 import { CategorySection, type LineActions } from './ItemEditor.tsx';
 import { errorMessage, money, useAsync } from './lib.ts';
 
-const RESIDENT_COLOR = '#0e7490';
+const RESIDENT_COLOR = '#b7791f';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const DJ_HINT =
-  'Add each DJ with their rate and their slots (the nights they play in the week). The Resident DJs cost is the total of the rates listed here, whatever the slots. Each DJ can be in a week once.';
+  'Add each DJ with their rate for one slot and their slots (the nights they play in the week). A DJ is paid the rate times the slots, and the Resident DJs cost is the total of what the DJs are paid. Each DJ can be in a week once.';
 
 /**
  * The Resident DJs part of a week, or of the recurring list: individual DJs with a rate (added by hand or
@@ -172,7 +172,7 @@ function DjImport({ importList, onImported }: { importList: (file: File, dryRun:
   return (
     <Card title="Import resident DJs from a file">
       <p className="muted">
-        Upload an Excel (.xlsx) or CSV file with a <strong>Name</strong> column and a <strong>Rate</strong> column. <strong>Notes</strong> and <strong>Slots</strong> (the
+        Upload an Excel (.xlsx) or CSV file with a <strong>Name</strong> column and a <strong>Rate</strong> column (the rate for one slot). <strong>Notes</strong> and <strong>Slots</strong> (the
         nights the DJ plays, 1 to 14) columns are optional. DJs already listed get the new rate, and new slots when the file has them; new DJs are added; nobody is removed. The DJs are listed in the order of the file. When you
         import into a week, its lump-sum Resident DJs line (such as the recurring Resident DJs cost) is taken out of that week, so only the DJs make up
         the cost.
@@ -211,7 +211,7 @@ function DjImport({ importList, onImported }: { importList: (file: File, dryRun:
       {preview && (
         <div className="import-preview" aria-live="polite">
           <p>
-            Found <strong>{preview.rows.length} DJs</strong> with rates adding up to <strong>{money(preview.total)}</strong>: {preview.added} new,{' '}
+            Found <strong>{preview.rows.length} DJs</strong>, paid <strong>{money(preview.total)}</strong> in total (rate times slots): {preview.added} new,{' '}
             {preview.updated} to update, {preview.unchanged} unchanged.
           </p>
           {preview.lumpSum.count > 0 && (
@@ -226,10 +226,13 @@ function DjImport({ importList, onImported }: { importList: (file: File, dryRun:
                 <tr>
                   <th scope="col">DJ</th>
                   <th scope="col" className="num">
-                    Rate
+                    Rate per slot
                   </th>
                   <th scope="col" className="num">
                     Slots
+                  </th>
+                  <th scope="col" className="num">
+                    Paid
                   </th>
                   <th scope="col">What happens</th>
                 </tr>
@@ -240,6 +243,7 @@ function DjImport({ importList, onImported }: { importList: (file: File, dryRun:
                     <td>{r.name}</td>
                     <td className="num">{money(r.rate)}</td>
                     <td className="num">{r.slots}</td>
+                    <td className="num">{money(r.total)}</td>
                     <td>
                       {r.status === 'new' && 'Added'}
                       {r.status === 'update' && `Updated (now ${money(r.currentRate ?? 0)}, ${plural(r.currentSlots ?? 1, 'slot')})`}
@@ -292,10 +296,11 @@ export function PaymentSchedulePanel({
       load={() => api.paymentSchedule(weekId)}
       url={api.paymentScheduleUrl(weekId)}
       sheets={{ week: month.weekNo, month: monthLabel(month.year, month.month), who: 'resident DJ', weekUrl: api.monthPaymentSchedulesUrl(monthKey(month), month.weekNo), monthUrl: api.monthPaymentSchedulesUrl(monthKey(month)) }}
-      description={`The week's resident DJs in the order they were added or imported, in batches of ${PAYMENT_BATCH_SIZE}, for a bulk payment. Only the DJ rates are included.`}
+      description={`The week's resident DJs in the order they were added or imported, in batches of ${PAYMENT_BATCH_SIZE}, for a bulk payment. Each DJ is paid their rate for one slot times their slots. Only the DJ pay is included: rider costs are separate.`}
       empty="Add resident DJs to this week to generate a schedule."
       column="DJ"
       noun="DJ"
+      withSlots
     />
   );
 }
@@ -400,6 +405,7 @@ function SchedulePanel({
   empty,
   column,
   noun,
+  withSlots = false,
 }: {
   weekId: number;
   signature: string;
@@ -412,6 +418,8 @@ function SchedulePanel({
   column: string;
   /** What is being paid, singular: "DJ" or "host". */
   noun: string;
+  /** Resident DJs: show the slots and the rate for one slot that make up each amount. */
+  withSlots?: boolean;
 }) {
   const { data, error, loading } = useAsync(load, [weekId, signature]);
 
@@ -443,6 +451,16 @@ function SchedulePanel({
                   <tr>
                     <th scope="col">No.</th>
                     <th scope="col">{column}</th>
+                    {withSlots && (
+                      <>
+                        <th scope="col" className="num">
+                          Slots
+                        </th>
+                        <th scope="col" className="num">
+                          Rate per slot
+                        </th>
+                      </>
+                    )}
                     <th scope="col" className="num">
                       Amount
                     </th>
@@ -453,13 +471,19 @@ function SchedulePanel({
                     <tr key={p.no}>
                       <td>{p.no}</td>
                       <td>{p.name}</td>
+                      {withSlots && (
+                        <>
+                          <td className="num">{p.slots}</td>
+                          <td className="num">{money(p.rate!)}</td>
+                        </>
+                      )}
                       <td className="num">{money(p.amount)}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr>
-                    <th scope="row" colSpan={2}>
+                    <th scope="row" colSpan={withSlots ? 4 : 2}>
                       Batch {b.batchNo} total
                     </th>
                     <td className="num">{money(b.total)}</td>

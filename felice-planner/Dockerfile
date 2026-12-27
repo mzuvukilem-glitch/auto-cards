@@ -1,4 +1,4 @@
-# Alur & Felice Planner: one container serves the API and the built web app.
+# SoireeHQ: one container serves the API and the built web app.
 # The folder layout inside the image matches the repository, because the server finds web/dist at ../../web/dist.
 
 FROM node:24-slim AS build

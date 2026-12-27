@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { openDb } from '../src/db.ts';
-import { parseResidentDjs } from '../src/excel.ts';
+import ExcelJS from 'exceljs';
+import { buildPaymentSchedule, parseResidentDjs } from '../src/excel.ts';
 import { createStores } from '../src/stores.ts';
 import { start, workbook, type Reply, type Running } from './support.ts';
 
@@ -31,14 +32,50 @@ describe('slots on a resident DJ', () => {
     const edited = felice.repo.updateItem(a.id, { category: 'resident', name: 'DJ A', amountCents: cents(1000), notes: '', slots: 2 });
     assert.equal(edited.slots, 2);
     const untouched = felice.repo.updateItem(b.id, { category: 'resident', name: 'DJ B', amountCents: cents(1600), notes: '' });
-    assert.deepEqual([untouched.slots, untouched.amount], [3, 1600], 'a change that gives no slots leaves them alone');
+    assert.deepEqual([untouched.slots, untouched.rate, untouched.amount], [3, 1600, 4800], 'a change that gives no slots leaves them alone, and the rate is for one slot');
   });
 
-  test('slots never change what a DJ is paid', () => {
+  test('a DJ is paid the rate for one slot times their slots, everywhere', () => {
     const { felice, week } = setup();
-    felice.repo.addResidentDj(week.id, { name: 'DJ A', rateCents: cents(1000), notes: '', slots: 4 });
-    assert.equal(felice.repo.weekSummaries(202611, 202611)[0]!.byCategory.resident, 1000);
-    assert.equal(felice.repo.paymentSchedule(week.id).total, 1000);
+    const a = felice.repo.addResidentDj(week.id, { name: 'DJ A', rateCents: cents(1000), notes: '', slots: 4 });
+    felice.repo.addResidentDj(week.id, { name: 'DJ B', rateCents: cents(500), notes: '' });
+    assert.deepEqual([a.rate, a.slots, a.amount], [1000, 4, 4000]);
+    assert.equal(felice.repo.weekSummaries(202611, 202611)[0]!.byCategory.resident, 4500, 'the week\'s Resident DJs cost');
+    const schedule = felice.repo.paymentSchedule(week.id);
+    assert.equal(schedule.total, 4500);
+    assert.deepEqual(schedule.batches[0]!.payments.map((p) => [p.name, p.slots, p.rate, p.amount]), [
+      ['DJ A', 4, 1000, 4000],
+      ['DJ B', 1, 500, 500],
+    ]);
+    felice.repo.updateItem(a.id, { category: 'resident', name: 'DJ A', amountCents: cents(1000), notes: '', slots: 2 });
+    assert.equal(felice.repo.paymentSchedule(week.id).total, 2500, 'changing the slots changes the payment');
+    assert.equal(felice.repo.weekSummaries(202611, 202611)[0]!.byCategory.resident, 2500);
+  });
+
+  test('the Excel schedule pays the rate times the slots, and shows how it is made up to the right of the usual columns', async () => {
+    const { felice, week } = setup();
+    felice.repo.addResidentDj(week.id, { name: 'DJ A', rateCents: cents(1000), notes: 'ref A', slots: 3 });
+    felice.repo.addItem(week.id, { category: 'hosts', name: 'Host', amountCents: cents(900), riderCents: 0, notes: '' });
+    const read = async (file: Buffer) => {
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(file as unknown as ArrayBuffer);
+      const ws = wb.worksheets[0]!;
+      const rows: unknown[][] = [];
+      ws.eachRow((r) => rows.push((r.values as unknown[]).slice(1)));
+      return rows;
+    };
+    const dj = await read(await buildPaymentSchedule(felice.repo.paymentSchedule(week.id), 'Felice'));
+    assert.deepEqual(dj[2], ['Batch', 'No.', 'DJ', 'Amount', 'Notes', 'Paid', 'Slots', 'Rate per slot']);
+    assert.deepEqual(dj[3], [1, 1, 'DJ A', 3000, 'ref A', '', 3, 1000]);
+    assert.match(String(dj[1]![0]), /the rate for one slot times the slots/);
+    const hosts = await read(await buildPaymentSchedule(felice.repo.hostPaymentSchedule(week.id), 'Felice', 'host'));
+    assert.deepEqual(hosts[2], ['Batch', 'No.', 'Host / promoter', 'Amount', 'Notes', 'Paid'], 'the host schedule is unchanged');
+  });
+
+  test('hosts have no slots in their schedule', () => {
+    const { felice, week } = setup();
+    felice.repo.addItem(week.id, { category: 'hosts', name: 'Host', amountCents: cents(900), riderCents: 0, notes: '' });
+    assert.deepEqual(Object.keys(felice.repo.hostPaymentSchedule(week.id).batches[0]!.payments[0]!).sort(), ['amount', 'name', 'no', 'notes']);
   });
 
   test('slots only mean something on a DJ line: other lines stay at one', () => {
@@ -62,8 +99,9 @@ describe('slots on a resident DJ', () => {
     const host = felice.repo.addRecurring({ category: 'hosts', name: 'Host', amountCents: cents(100), riderCents: 0, notes: '' });
     assert.equal(felice.repo.updateRecurring(host.id, { category: 'hosts', name: 'Host', amountCents: cents(100), riderCents: 0, notes: '', slots: 4 }).slots, 1);
     const week = felice.repo.createWeek({ year: 2026, month: 12, weekNo: 1, notes: '' }, true);
-    const slots = Object.fromEntries(felice.repo.getWeek(week.id).items.filter((i) => i.isDj).map((i) => [i.name, i.slots]));
-    assert.deepEqual(slots, { 'Standing DJ': 3, 'Other DJ': 1 });
+    const copied = felice.repo.getWeek(week.id).items.filter((i) => i.isDj);
+    assert.deepEqual(Object.fromEntries(copied.map((i) => [i.name, i.slots])), { 'Standing DJ': 3, 'Other DJ': 1 });
+    assert.deepEqual(Object.fromEntries(copied.map((i) => [i.name, [i.rate, i.amount]])), { 'Standing DJ': [900, 2700], 'Other DJ': [800, 800] }, 'each is paid its rate times its slots');
   });
 
   test('an import keeps, sets and previews slots', () => {
@@ -89,9 +127,13 @@ describe('slots on a resident DJ', () => {
         ['Fresh too', 'new', 1, null],
       ],
     );
-    felice.repo.importResidentDjs(week.id, file);
+    assert.deepEqual(preview.rows.map((r) => r.total), [200, 500, 200, 400, 100], 'what each DJ is paid for the week: a rate of 100 times the slots');
+    assert.equal(preview.total, 1400, 'the preview total is what the file pays, not the rates added up');
+    const done = felice.repo.importResidentDjs(week.id, file);
+    assert.equal(done.total, 1400);
     const slots = Object.fromEntries(felice.repo.getWeek(week.id).items.filter((i) => i.isDj).map((i) => [i.name, i.slots]));
     assert.deepEqual(slots, { Keep: 2, Change: 5, Same: 2, Fresh: 4, 'Fresh too': 1 });
+    assert.equal(felice.repo.weekSummaries(202611, 202611)[0]!.byCategory.resident, 1400);
     felice.repo.importRecurringDjs([{ name: 'Standing', rateCents: cents(100), notes: '', slots: 3 }]);
     assert.equal(felice.repo.recurringItems().find((i) => i.name === 'Standing')!.slots, 3);
   });
@@ -138,6 +180,7 @@ describe('a database from before slots existed', () => {
     felice.repo.addResidentDj(week.id, { name: 'Old DJ', rateCents: cents(700), notes: '', slots: 3 });
     felice.repo.addRecurringDj({ name: 'Old standing', rateCents: cents(100), notes: '', slots: 2 });
     first.exec('ALTER TABLE items DROP COLUMN slots; ALTER TABLE recurring_items DROP COLUMN slots;');
+    first.exec('ALTER TABLE items DROP COLUMN rate_cents; ALTER TABLE recurring_items DROP COLUMN rate_cents;');
     first.close();
 
     const old = new DatabaseSync(path, { readOnly: true });
@@ -148,10 +191,40 @@ describe('a database from before slots existed', () => {
     try {
       const store = createStores(upgraded).forOrg('felice')!;
       const items = store.repo.getWeek(week.id).items;
-      assert.deepEqual(items.map((i) => [i.name, i.amount, i.slots]), [['Old DJ', 700, 1]]);
-      assert.deepEqual(store.repo.recurringItems().map((i) => i.slots), [1]);
+      // The amount the line had (3 slots at 700) is kept, so no total changes; it is now one slot at that rate.
+      assert.deepEqual(items.map((i) => [i.name, i.amount, i.slots, i.rate]), [['Old DJ', 2100, 1, 2100]]);
+      assert.deepEqual(store.repo.recurringItems().map((i) => [i.slots, i.amount, i.rate]), [[1, 200, 200]]);
     } finally {
       upgraded.close();
+    }
+  });
+});
+
+describe('a database that has slots but was not yet paid per slot', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fp-rate-'));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+
+  test('every line keeps what it was paid, and its rate is that shared over its slots', () => {
+    const path = join(dir, 'slots-only.db');
+    const first = openDb(path);
+    const felice = createStores(first).forOrg('felice')!;
+    const week = felice.repo.createWeek({ year: 2026, month: 11, weekNo: 1, notes: '' }, false);
+    felice.repo.addResidentDj(week.id, { name: 'Three nights', rateCents: cents(700), notes: '', slots: 3 });
+    felice.repo.addResidentDj(week.id, { name: 'One night', rateCents: cents(500), notes: '' });
+    felice.repo.addRecurringDj({ name: 'Standing', rateCents: cents(250), notes: '', slots: 2 });
+    felice.repo.addItem(week.id, { category: 'standard', name: 'MC', amountCents: cents(300), notes: '' });
+    first.exec('ALTER TABLE items DROP COLUMN rate_cents; ALTER TABLE recurring_items DROP COLUMN rate_cents;');
+    first.close();
+    const second = openDb(path);
+    try {
+      const store = createStores(second).forOrg('felice')!;
+      const lines = store.repo.getWeek(week.id).items;
+      assert.deepEqual(lines.filter((i) => i.isDj).map((i) => [i.name, i.slots, i.rate, i.amount]), [['Three nights', 3, 700, 2100], ['One night', 1, 500, 500]]);
+      assert.equal(lines.find((i) => i.category === 'standard')!.rate, undefined, 'only DJ lines have a rate');
+      assert.deepEqual(store.repo.recurringItems().map((i) => [i.slots, i.rate, i.amount]), [[2, 250, 500]]);
+      assert.equal(store.repo.weekSummaries(202611, 202611)[0]!.total, 2900, 'no total changed');
+    } finally {
+      second.close();
     }
   });
 });
@@ -242,9 +315,9 @@ describe('the slots report and periods that start or end in a week', () => {
 
   test('the other reports follow the weeks too', async () => {
     const months = await app.call('GET', '/orgs/felice/reports/summary?from=2040-11&to=2040-12');
-    assert.deepEqual([months.body.totals.weeks, months.body.totals.total], [4, 6500]);
+    assert.deepEqual([months.body.totals.weeks, months.body.totals.total], [4, 13500], 'each DJ is paid their rate times their slots');
     const some = await app.call('GET', '/orgs/felice/reports/summary?from=2040-11-W2&to=2040-12-W1');
-    assert.deepEqual([some.body.totals.weeks, some.body.totals.total], [3, 4400]);
+    assert.deepEqual([some.body.totals.weeks, some.body.totals.total], [3, 10400]);
     const weekly = await app.call('GET', '/orgs/felice/reports/summary?from=2040-11-W2&to=2040-11-W3&groupBy=week');
     assert.deepEqual(weekly.body.rows.map((r: { weekNo: number }) => r.weekNo), [2, 3]);
     const top = await app.call('GET', '/orgs/felice/reports/top?from=2040-11-W2&to=2040-11-W3&category=headline');

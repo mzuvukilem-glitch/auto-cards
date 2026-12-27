@@ -1,13 +1,13 @@
 // Cost categories, taken from the "Event Marketing Timeline" sheet of the weekly planner.
 export const CATEGORIES = [
-  { key: 'headline', label: 'Headline Acts', color: '#4338ca' },
-  { key: 'resident', label: 'Resident DJs', color: '#0e7490' },
-  { key: 'rider', label: 'Rider Costs', color: '#b45309' },
-  { key: 'standard', label: 'Standard Costs', color: '#047857' },
-  { key: 'physical', label: 'Physical Marketing', color: '#6d28d9' },
-  { key: 'social', label: 'Social Media', color: '#be185d' },
-  { key: 'hosts', label: 'Hosts & Promoters', color: '#b91c1c' },
-  { key: 'other', label: 'Other', color: '#475569' },
+  { key: 'headline', label: 'Headline Acts', color: '#b84a12' },
+  { key: 'resident', label: 'Resident DJs', color: '#b7791f' },
+  { key: 'rider', label: 'Rider Costs', color: '#5f7a1f' },
+  { key: 'standard', label: 'Standard Costs', color: '#475569' },
+  { key: 'physical', label: 'Physical Marketing', color: '#c0264b' },
+  { key: 'social', label: 'Social Media', color: '#7a4a2b' },
+  { key: 'hosts', label: 'Hosts & Promoters', color: '#2563c9' },
+  { key: 'other', label: 'Other', color: '#7d838e' },
 ] as const;
 
 export type CategoryKey = (typeof CATEGORIES)[number]['key'];

@@ -189,7 +189,7 @@ export function CompareView({ data }: { data: CompareReport }) {
               <Tooltip formatter={(v) => money0(Number(v))} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
               <Bar dataKey={A.label} fill="#94a3b8" />
-              <Bar dataKey={B.label} fill="#4338ca" />
+              <Bar dataKey={B.label} fill="var(--accent)" />
             </BarChart>
           </ResponsiveContainer>
         </figure>

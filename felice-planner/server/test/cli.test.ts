@@ -49,7 +49,7 @@ describe('npm run setup', () => {
     assert.equal(r.code, 0, r.err);
     assert.match(r.out, /Created .*settings\.env/);
     const text = readFileSync(target, 'utf8');
-    assert.ok(text.startsWith('# Alur & Felice Planner settings'), 'starts with a comment (no byte-order-mark trouble)');
+    assert.ok(text.startsWith('# SoireeHQ settings'), 'starts with a comment (no byte-order-mark trouble)');
     const values = Object.fromEntries(text.split('\n').filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
     assert.ok(r.out.includes(`Sign-in password: ${values.APP_PASSWORD}`));
     assert.deepEqual([values.PORT, values.HOST, values.DB_PATH, values.COOKIE_SECURE], ['4000', '127.0.0.1', './data/planner.db', 'false']);

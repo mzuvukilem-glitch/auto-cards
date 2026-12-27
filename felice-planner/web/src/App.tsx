@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useMatch } from 'react-router-dom';
 import type { Organisation } from '../../shared/types.ts';
 import { api, onUnauthorized } from './api.ts';
@@ -71,6 +71,9 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
   const open = narrow && menuOpen;
   const menuButton = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
+  // Inside a company's pages the whole app wears that company's colour.
+  const orgMatch = useMatch('/o/:org/*');
+  const themeOrg = orgs?.find((o) => o.slug === orgMatch?.params.org);
   const openMenu = useCallback(() => setMenuOpen(true), []);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   useEdgeSwipe({ enabled: narrow, open, onOpen: openMenu, onClose: closeMenu });
@@ -112,7 +115,11 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
 
   return (
     <OrganisationsProvider value={orgs}>
-      <div className={narrow ? 'shell narrow' : 'shell'}>
+      <div
+        className={['shell', narrow && 'narrow', themeOrg && 'themed'].filter(Boolean).join(' ')}
+        data-org={themeOrg?.slug}
+        style={themeOrg ? ({ '--org': themeOrg.color } as CSSProperties) : undefined}
+      >
         <a className="skip-link" href="#main">
           Skip to content
         </a>
@@ -130,7 +137,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
               <span aria-hidden="true">☰</span>
             </button>
             <span className="topbar-title">
-              Alur &amp; Felice<span>Planner</span>
+              Soiree<span>HQ</span>
             </span>
           </header>
         )}
@@ -172,7 +179,7 @@ function Sidebar({ orgs, onSignOut, hidden, open }: { orgs: Organisation[]; onSi
     // `inert` keeps a menu that is slid out of sight out of reach of the keyboard and screen readers.
     <aside id="sidebar" className={open ? 'sidebar open' : 'sidebar'} inert={hidden}>
       <div className="brand">
-        Alur &amp; Felice<span>Planner</span>
+        Soiree<span>HQ</span>
       </div>
 
       <nav aria-label="Organisation">

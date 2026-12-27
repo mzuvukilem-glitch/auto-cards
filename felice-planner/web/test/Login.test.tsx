@@ -9,7 +9,7 @@ describe('LoginPage', () => {
     render(<LoginPage onSignedIn={() => undefined} />);
     expect(screen.getByRole('img', { name: 'Alur logo' })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Felice logo' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Alur & FelicePlanner');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('SoireeHQ');
     const password = screen.getByLabelText('Password') as HTMLInputElement;
     expect(password.type).toBe('password');
     expect(password.required).toBe(true);

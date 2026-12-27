@@ -1,6 +1,6 @@
 # Operations guide
 
-Installing, configuring, running, backing up and maintaining Alur & Felice Planner.
+Installing, configuring, running, backing up and maintaining SoireeHQ.
 
 ## Contents
 

@@ -42,7 +42,10 @@ export interface LineItem {
   id: number;
   category: CategoryKey;
   name: string;
-  /** The rate (fee) for headline acts and hosts; the cost for every other category. */
+  /**
+   * The rate (fee) for headline acts and hosts; the cost for every other category. For a resident DJ it is what the DJ is
+   * paid for the week: `rate` times `slots`.
+   */
   amount: number;
   /** Rider cost for this booking. Always 0 outside headline acts and hosts. */
   riderCost: number;
@@ -51,6 +54,8 @@ export interface LineItem {
   isDj: boolean;
   /** How many slots (nights) a Resident DJ plays in the week. Only on DJ lines; absent or 1 otherwise. */
   slots?: number;
+  /** The rate for ONE slot. Only on resident DJ lines (`isDj`), where `amount` is `rate` times `slots`. */
+  rate?: number;
   /** How many items the rider calculator holds for this booking. 0 or absent: the rider cost was typed in. */
   riderItems?: number;
 }
@@ -138,12 +143,15 @@ export type DjImportStatus = 'new' | 'update' | 'unchanged';
 
 export interface DjImportRow {
   name: string;
+  /** The rate for one slot. */
   rate: number;
   notes: string;
   /** The slots after the import: the file's, or the ones the DJ already has (1 for a new DJ that the file gives none for). */
   slots: number;
+  /** What the DJ is paid for the week after the import: `rate` times `slots`. */
+  total: number;
   status: DjImportStatus;
-  /** The rate the DJ has now, when they are already in the week or list. */
+  /** The rate (for one slot) the DJ has now, when they are already in the week or list. */
   currentRate: number | null;
   /** The slots the DJ has now, when they are already in the week or list. */
   currentSlots: number | null;
@@ -204,7 +212,7 @@ export interface DjImportResult {
   added: number;
   updated: number;
   unchanged: number;
-  /** The rates in the file added up. */
+  /** What the DJs in the file are paid for the week, added up (each rate times its slots). */
   total: number;
   /** Lump-sum Resident DJs lines taken out of the week (in a preview, those that would be). Always none for the recurring list. */
   lumpSum: DjLumpSumRemoval;
@@ -246,8 +254,12 @@ export interface PaymentRow {
   /** Position in the whole schedule, starting at 1. */
   no: number;
   name: string;
+  /** What is paid. For a resident DJ it is `rate` times `slots`. */
   amount: number;
   notes: string;
+  /** Resident DJs only: the slots (nights) they played, and the rate for one slot. */
+  slots?: number;
+  rate?: number;
 }
 
 export interface PaymentBatch {

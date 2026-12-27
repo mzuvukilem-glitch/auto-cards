@@ -7,9 +7,10 @@ import type { Organisation } from '../../shared/types.ts';
 // `amount_cents` is the rate for headline acts and hosts. `rider_cents` is that booking's rider cost.
 
 /** The companies the planner manages. Add a row here (and restart) to add another organisation. */
-const ORGANISATIONS: { slug: string; name: string; color: string }[] = [
-  { slug: 'felice', name: 'Felice', color: '#4338ca' },
-  { slug: 'alur', name: 'Alur', color: '#0f766e' },
+const ORGANISATIONS: { slug: string; name: string; color: string; previousColor: string }[] = [
+  // Felice: turquoise. Alur: deep plum. `previousColor` is what databases made before the rebrand still hold.
+  { slug: 'felice', name: 'Felice', color: '#0b8a8f', previousColor: '#4338ca' },
+  { slug: 'alur', name: 'Alur', color: '#5b1f52', previousColor: '#0f766e' },
 ];
 
 const ORGANISATIONS_DDL = `
@@ -46,7 +47,8 @@ CREATE TABLE IF NOT EXISTS items (
   notes        TEXT    NOT NULL DEFAULT '',
   sort         INTEGER NOT NULL DEFAULT 0,
   dj           INTEGER NOT NULL DEFAULT 0 CHECK (dj IN (0, 1)),
-  slots        INTEGER NOT NULL DEFAULT 1 CHECK (slots BETWEEN 1 AND 14)
+  slots        INTEGER NOT NULL DEFAULT 1 CHECK (slots BETWEEN 1 AND 14),
+  rate_cents   INTEGER NOT NULL DEFAULT 0 CHECK (rate_cents >= 0)
 );
 
 -- Standing costs added to every new week of an organisation. Edited on its Recurring costs page.
@@ -60,7 +62,8 @@ CREATE TABLE IF NOT EXISTS recurring_items (
   notes        TEXT    NOT NULL DEFAULT '',
   sort         INTEGER NOT NULL DEFAULT 0,
   dj           INTEGER NOT NULL DEFAULT 0 CHECK (dj IN (0, 1)),
-  slots        INTEGER NOT NULL DEFAULT 1 CHECK (slots BETWEEN 1 AND 14)
+  slots        INTEGER NOT NULL DEFAULT 1 CHECK (slots BETWEEN 1 AND 14),
+  rate_cents   INTEGER NOT NULL DEFAULT 0 CHECK (rate_cents >= 0)
 );
 
 -- A lump sum set aside for a week's Resident DJs or Hosts & Promoters. The rates booked in the week are taken off it.
@@ -144,6 +147,7 @@ export function openDb(path: string): DatabaseSync {
   migrateRiderCost(db);
   migrateResidentDjs(db);
   migrateDjSlots(db);
+  migrateDjRate(db);
   return db;
 }
 
@@ -157,7 +161,12 @@ export const COUNTED_ITEM = `NOT (i.category = 'resident' AND i.dj = 0 AND EXIST
 
 function seedOrganisations(db: DatabaseSync) {
   const insert = db.prepare('INSERT OR IGNORE INTO organisations (slug, name, color, sort) VALUES (?, ?, ?, ?)');
-  ORGANISATIONS.forEach((o, i) => insert.run(o.slug, o.name, o.color, i + 1));
+  // An organisation still on its old default colour moves to the new one. A colour that was set by hand is left alone.
+  const recolour = db.prepare('UPDATE organisations SET color = ? WHERE slug = ? AND color = ?');
+  ORGANISATIONS.forEach((o, i) => {
+    insert.run(o.slug, o.name, o.color, i + 1);
+    recolour.run(o.color, o.slug, o.previousColor);
+  });
 }
 
 export function listOrganisations(db: DatabaseSync): Organisation[] {
@@ -255,6 +264,20 @@ function migrateDjSlots(db: DatabaseSync) {
     if (!columnsOf(db, table).includes('slots')) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN slots INTEGER NOT NULL DEFAULT 1 CHECK (slots BETWEEN 1 AND 14)`);
     }
+  }
+}
+
+/**
+ * Databases from before a DJ was paid per slot. For a resident DJ line, \`amount_cents\` is what the DJ is paid for the week
+ * and \`rate_cents\` is the rate for one slot, so amount = rate x slots. Every existing line keeps its amount, so no total or
+ * report changes on upgrade: its rate is the amount shared over its slots (the whole amount when it has one slot, which
+ * is every line made before slots could be changed). For any other line the rate is the amount.
+ */
+function migrateDjRate(db: DatabaseSync) {
+  for (const table of ['items', 'recurring_items']) {
+    if (columnsOf(db, table).includes('rate_cents')) continue;
+    db.exec(`ALTER TABLE ${table} ADD COLUMN rate_cents INTEGER NOT NULL DEFAULT 0 CHECK (rate_cents >= 0)`);
+    db.exec(`UPDATE ${table} SET rate_cents = CASE WHEN dj = 1 THEN (amount_cents + slots / 2) / slots ELSE amount_cents END`);
   }
 }
 

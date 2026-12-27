@@ -7,7 +7,7 @@ import type { ItemInput } from '../src/api.ts';
 import { CategorySection, type LineActions } from '../src/ItemEditor.tsx';
 import { ResidentDjSection } from '../src/ResidentDjs.tsx';
 import { lineItem } from './fixtures.ts';
-import { cells, xlsx, zar } from './helpers.tsx';
+import { cells, txt, xlsx, zar } from './helpers.tsx';
 
 const dj = (id: number, name: string, amount: number, slots?: number) => lineItem({ id, category: 'resident', name, amount, isDj: true, slots });
 const MESSAGE = 'Slots must be a whole number from 1 to 14';
@@ -135,9 +135,9 @@ describe('slots in a DJ import', () => {
   const result = (): DjImportResult => ({
     applied: false,
     rows: [
-      { name: 'DJ Ann', rate: 800, notes: '', slots: 3, status: 'update', currentRate: 700, currentSlots: 2 },
-      { name: 'DJ Bob', rate: 500, notes: '', slots: 1, status: 'update', currentRate: 500, currentSlots: 1 },
-      { name: 'DJ Cy', rate: 900, notes: '', slots: 4, status: 'new', currentRate: null, currentSlots: null },
+      { name: 'DJ Ann', rate: 800, notes: '', slots: 3, total: 2400, status: 'update', currentRate: 700, currentSlots: 2 },
+      { name: 'DJ Bob', rate: 500, notes: '', slots: 1, total: 500, status: 'update', currentRate: 500, currentSlots: 1 },
+      { name: 'DJ Cy', rate: 900, notes: '', slots: 4, total: 3600, status: 'new', currentRate: null, currentSlots: null },
     ],
     added: 1,
     updated: 2,
@@ -157,8 +157,58 @@ describe('slots in a DJ import', () => {
     await user.upload(within(card).getByLabelText('File'), xlsx('djs.xlsx'));
     await user.click(within(card).getByRole('button', { name: 'Preview' }));
     expect(await within(card).findByRole('columnheader', { name: 'Slots' })).toBeTruthy();
-    expect(cells(within(card).getByRole('row', { name: /DJ Ann/ }))).toEqual(['DJ Ann', zar(800), '3', `Updated (now ${zar(700)}, 2 slots)`]);
-    expect(cells(within(card).getByRole('row', { name: /DJ Bob/ }))).toEqual(['DJ Bob', zar(500), '1', `Updated (now ${zar(500)}, 1 slot)`]);
-    expect(cells(within(card).getByRole('row', { name: /DJ Cy/ }))).toEqual(['DJ Cy', zar(900), '4', 'Added']);
+    expect(cells(within(card).getByRole('row', { name: /DJ Ann/ }))).toEqual(['DJ Ann', zar(800), '3', zar(2400), `Updated (now ${zar(700)}, 2 slots)`]);
+    expect(cells(within(card).getByRole('row', { name: /DJ Bob/ }))).toEqual(['DJ Bob', zar(500), '1', zar(500), `Updated (now ${zar(500)}, 1 slot)`]);
+    expect(cells(within(card).getByRole('row', { name: /DJ Cy/ }))).toEqual(['DJ Cy', zar(900), '4', zar(3600), 'Added']);
   });
 });
+
+describe('a DJ is paid the rate for one slot times their slots', () => {
+  const paid = (name: string) => within(screen.getByLabelText(`Slots for ${name}`).closest('tr')!).getAllByRole('cell').map((c) => c.textContent);
+  const ann = lineItem({ id: 1, category: 'resident', name: 'DJ Ann', amount: 2100, rate: 700, slots: 3, isDj: true });
+
+  it('shows the rate for one slot, not the week\'s pay, in the rate field, with the pay beside the slots', () => {
+    render(<Section initial={[ann]} />);
+    expect(screen.getByRole('columnheader', { name: 'Rate per slot (R)' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Pay (R)' })).toBeTruthy();
+    expect((screen.getByLabelText('Rate for DJ Ann') as HTMLInputElement).value).toBe('700');
+    expect(slotsInput('DJ Ann').value).toBe('3');
+    expect(txt(screen.getByRole('row', { name: /DJ Ann/ }))).toContain(zar(2100));
+  });
+
+  it('works out the pay as the rate or the slots are typed', () => {
+    render(<Section initial={[ann]} />);
+    fireEvent.change(slotsInput('DJ Ann'), { target: { value: '5' } });
+    expect(txt(screen.getByRole('row', { name: /DJ Ann/ }))).toContain(zar(3500));
+    fireEvent.change(screen.getByLabelText('Rate for DJ Ann'), { target: { value: '800' } });
+    expect(txt(screen.getByRole('row', { name: /DJ Ann/ }))).toContain(zar(4000));
+    fireEvent.change(slotsInput('DJ Ann'), { target: { value: 'x' } });
+    expect(txt(screen.getByRole('row', { name: /DJ Ann/ }))).toContain(zar(800));
+    fireEvent.change(screen.getByLabelText('Rate for DJ Ann'), { target: { value: '' } });
+    expect(txt(screen.getByRole('row', { name: /DJ Ann/ }))).toContain(zar(0));
+  });
+
+  it('saves the rate for one slot, whatever the pay works out to', async () => {
+    const actions = makeActions();
+    render(<Section initial={[ann]} actions={actions} />);
+    fireEvent.change(screen.getByLabelText('Rate for DJ Ann'), { target: { value: '750' } });
+    fireEvent.blur(screen.getByLabelText('Rate for DJ Ann'));
+    await waitFor(() => expect(actions.update).toHaveBeenCalledWith(1, expect.objectContaining({ amount: 750, slots: 3 })));
+  });
+
+  it('does not save when the rate shown is unchanged, and follows a new rate from somewhere else', () => {
+    const actions = makeActions();
+    const view = render(<Section initial={[ann]} actions={actions} />);
+    fireEvent.blur(screen.getByLabelText('Rate for DJ Ann'));
+    expect(actions.update).not.toHaveBeenCalled();
+    view.rerender(<ResidentDjSection actions={makeActions()} importList={vi.fn()} items={[{ ...ann, rate: 900, amount: 2700 }]} onItemsChange={vi.fn()} onImported={vi.fn()} />);
+    expect((screen.getByLabelText('Rate for DJ Ann') as HTMLInputElement).value).toBe('900');
+    expect(paid('DJ Ann').join(' ').replace(/\s+/g, ' ')).toContain(zar(2700));
+  });
+
+  it('a DJ line with no rate yet (an older response) shows its amount as the rate', () => {
+    render(<Section initial={[lineItem({ id: 2, category: 'resident', name: 'DJ Old', amount: 600, isDj: true })]} />);
+    expect((screen.getByLabelText('Rate for DJ Old') as HTMLInputElement).value).toBe('600');
+  });
+});
+

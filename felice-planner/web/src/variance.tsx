@@ -6,7 +6,7 @@ import { Card, Kpi } from './components.tsx';
 import { money, money0, moneyCompact } from './lib.ts';
 
 const PLANNED_COLOR = '#94a3b8';
-const ACTUAL_COLOR = '#4338ca';
+const ACTUAL_COLOR = 'var(--accent)';
 const tooltipMoney = (value: unknown) => money0(Number(value));
 
 /** Actual minus planned, so a positive figure is an overspend. */

@@ -97,7 +97,7 @@ interface ExportLine {
 /** Workbook with a period summary plus a flat "Line Items" sheet that can be imported again. */
 export async function buildExport(report: SummaryReport, lines: ExportLine[], title: string, orgs: Organisation[], allocations?: AllocationReport): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Alur & Felice Planner';
+  wb.creator = 'SoireeHQ';
   wb.created = new Date();
   const combined = orgs.length > 1;
 
@@ -185,7 +185,12 @@ export async function buildExport(report: SummaryReport, lines: ExportLine[], ti
 }
 
 const SCHEDULE_WORDS = {
-  dj: { title: 'resident DJ payments', plural: 'DJs', column: 'DJ', note: 'Amounts are the DJ rates.' },
+  dj: {
+    title: 'resident DJ payments',
+    plural: 'DJs',
+    column: 'DJ',
+    note: 'Amounts are what each DJ is paid for the week: the rate for one slot times the slots (shown at the right).',
+  },
   host: {
     title: 'hosts & promoters payments',
     plural: 'hosts and promoters',
@@ -204,6 +209,9 @@ function addScheduleSheet(wb: ExcelJS.Workbook, name: string): ExcelJS.Worksheet
     { key: 'amount', width: 18, style: { numFmt: MONEY_FORMAT } },
     { key: 'notes', width: 34 },
     { key: 'paid', width: 10 },
+    // Resident DJ schedules show how the amount is made up. They sit to the right so the other columns do not move.
+    { key: 'slots', width: 8 },
+    { key: 'rate', width: 18, style: { numFmt: MONEY_FORMAT } },
   ];
   return ws;
 }
@@ -214,12 +222,14 @@ function writeSchedule(ws: ExcelJS.Worksheet, schedule: PaymentSchedule, orgName
   ws.addRow([`${orgName} ${words.title}: ${schedule.label}`]).font = { bold: true, size: 14 };
   ws.addRow([`${schedule.count} ${words.plural} in ${schedule.batches.length} batches of up to ${schedule.batchSize}. ${words.note}`]);
   ws.addRow([]);
-  const header = ws.addRow(['Batch', 'No.', words.column, 'Amount', 'Notes', 'Paid']);
+  const header = ws.addRow(['Batch', 'No.', words.column, 'Amount', 'Notes', 'Paid', ...(kind === 'dj' ? ['Slots', 'Rate per slot'] : [])]);
   header.font = { bold: true };
   header.alignment = { horizontal: 'left' };
 
   for (const batch of schedule.batches) {
-    for (const p of batch.payments) ws.addRow({ batch: batch.batchNo, no: p.no, name: p.name, amount: p.amount, notes: p.notes, paid: '' });
+    for (const p of batch.payments) {
+      ws.addRow({ batch: batch.batchNo, no: p.no, name: p.name, amount: p.amount, notes: p.notes, paid: '', ...(kind === 'dj' ? { slots: p.slots, rate: p.rate } : {}) });
+    }
     const sub = ws.addRow({ name: `Batch ${batch.batchNo} total`, amount: batch.total });
     sub.font = { bold: true };
     sub.eachCell((c) => {
@@ -238,7 +248,7 @@ function writeSchedule(ws: ExcelJS.Worksheet, schedule: PaymentSchedule, orgName
  */
 export async function buildPaymentSchedule(schedule: PaymentSchedule, orgName: string, kind: 'dj' | 'host' = 'dj'): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Alur & Felice Planner';
+  wb.creator = 'SoireeHQ';
   wb.created = new Date();
   const ws = addScheduleSheet(wb, 'Payment schedule');
   const header = writeSchedule(ws, schedule, orgName, kind);
@@ -260,7 +270,7 @@ export async function buildMonthPaymentSchedules(
   kind: 'dj' | 'host',
 ): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Alur & Felice Planner';
+  wb.creator = 'SoireeHQ';
   wb.created = new Date();
   for (const week of weeks.filter((w) => w.schedule.count > 0)) {
     const ws = addScheduleSheet(wb, `Week ${week.weekNo}`);
@@ -316,7 +326,7 @@ export async function parseWorkbook(data: Buffer, plannerYear: number, organisat
     if (planner) return { format: 'planner', weeks: planner, warnings };
   }
   throw new ImportError(
-    'No importable sheet found. Use an Alur & Felice Planner export, or the planner layout with "WEEK 1", "WEEK 2"… column headers.',
+    'No importable sheet found. Use a SoireeHQ export, or the planner layout with "WEEK 1", "WEEK 2"… column headers.',
   );
 }
 
@@ -852,7 +862,7 @@ function adjustmentText(percent: number): string {
  */
 export async function buildBudgetExport(report: BudgetReport, title: string): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Alur & Felice Planner';
+  wb.creator = 'SoireeHQ';
   wb.created = new Date();
   const combined = report.orgs.length > 1;
 

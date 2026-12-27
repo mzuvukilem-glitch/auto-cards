@@ -108,10 +108,10 @@ describe('DashboardPage', () => {
     expect(monthly[0]).toMatchObject({ headline: 4000, standard: 2000 });
     expect(screen.getAllByTestId('series').filter((s) => s.getAttribute('data-stack') === 'spend')).toHaveLength(8);
     expect(JSON.parse(screen.getByTestId('pie').getAttribute('data-pie')!)).toEqual([
-      { name: 'Headline Acts', value: 4500, color: '#4338ca' },
-      { name: 'Standard Costs', value: 3500, color: '#047857' },
+      { name: 'Headline Acts', value: 4500, color: '#b84a12' },
+      { name: 'Standard Costs', value: 3500, color: '#475569' },
     ]);
-    expect(screen.getAllByTestId('cell').map((c) => c.getAttribute('data-fill'))).toEqual(['#4338ca', '#047857']);
+    expect(screen.getAllByTestId('cell').map((c) => c.getAttribute('data-fill'))).toEqual(['#b84a12', '#475569']);
     expect(series('line-chart')).toEqual([
       { label: 'Apr 2026 W1', total: 3000 },
       { label: 'Apr 2026 W2', total: 3000 },

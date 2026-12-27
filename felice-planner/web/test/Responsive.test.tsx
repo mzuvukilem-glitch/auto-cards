@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -166,7 +166,7 @@ describe('the menu on a phone and on a computer', () => {
   it('on a phone the menu starts out of sight and out of reach, with a button to open it', async () => {
     await open(true);
     expect(document.querySelector('.shell')!.classList.contains('narrow')).toBe(true);
-    expect(document.querySelector('.topbar')!.textContent).toContain('Alur & Felice');
+    expect(document.querySelector('.topbar')!.textContent).toContain('SoireeHQ');
     const button = menuButton()!;
     expect(button.getAttribute('aria-label')).toBe('Open menu');
     expect(button.getAttribute('aria-expanded')).toBe('false');
@@ -247,4 +247,20 @@ describe('the menu on a phone and on a computer', () => {
     await waitFor(() => expect(menuButton()).toBeTruthy());
     expect(sidebar().classList.contains('open')).toBe(false);
   });
+
+  it('inside a company the whole app wears its colour; the master pages stay neutral', async () => {
+    const { user } = await open(false, '/o/felice');
+    const shell = () => document.querySelector('.shell') as HTMLElement;
+    expect(shell().classList.contains('themed')).toBe(true);
+    expect(shell().dataset.org).toBe('felice');
+    expect(shell().style.getPropertyValue('--org')).toBe('#b91c1c'); // the colour the organisation list gives Felice
+    await user.click(screen.getByRole('link', { name: 'All organisations' }));
+    await waitFor(() => expect(shell().classList.contains('themed')).toBe(false));
+    expect(shell().dataset.org).toBeUndefined();
+    expect(shell().style.getPropertyValue('--org')).toBe('');
+    await user.click(within(screen.getByRole('navigation', { name: 'Organisation' })).getByRole('link', { name: 'Alur' }));
+    await waitFor(() => expect(shell().dataset.org).toBe('alur'));
+    expect(shell().style.getPropertyValue('--org')).toBe('#0e7490');
+  });
 });
+

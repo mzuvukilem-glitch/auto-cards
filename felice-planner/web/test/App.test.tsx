@@ -120,7 +120,7 @@ describe('the sidebar', () => {
   it('shows the brand, a skip link and the organisation switcher', async () => {
     mount('/');
     const switcher = await screen.findByRole('navigation', { name: 'Organisation' });
-    expect(screen.getByText('Planner').closest('.brand')!.textContent).toBe('Alur & FelicePlanner');
+    expect(screen.getByText('HQ').closest('.brand')!.textContent).toBe('SoireeHQ');
     expect(screen.getByRole('link', { name: 'Skip to content' }).getAttribute('href')).toBe('#main');
     expect(screen.getByRole('main').id).toBe('main');
     expect(within(switcher).getByRole('link', { name: 'All organisations' }).getAttribute('href')).toBe('/master');
