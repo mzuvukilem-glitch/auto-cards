@@ -96,7 +96,7 @@ export function HeadingLogos({ orgs }: { orgs: Organisation[] }) {
   return (
     <span className="org-badge heading-logos">
       {orgs.map((o) => (
-        <OrgLogo key={o.slug} slug={o.slug} name={o.name} height={30} />
+        <OrgLogo key={o.slug} slug={o.slug} name={o.name} height={30} hasLogo={o.hasLogo} logoVersion={o.logoVersion} />
       ))}
     </span>
   );

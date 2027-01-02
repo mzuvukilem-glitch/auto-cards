@@ -20,6 +20,7 @@ The web app is the main client, but the API is plain JSON over HTTP and can be u
 8. [Reports for one organisation](#8-reports-for-one-organisation)
    * [Backup and restore](#9a-backup-and-restore) (the whole database, not one organisation)
    * [Budget model](#9b-budget-model)
+   * [Administration: users and organisations](#9c-administration-admins-only) (admins only)
 9. [Import](#9-import)
    * [Import templates](#import-templates)
 10. [Actual expenditure and planned vs actual](#10-actual-expenditure-and-planned-vs-actual)
@@ -34,7 +35,7 @@ The web app is the main client, but the API is plain JSON over HTTP and can be u
 | Requirement | Detail |
 |---|---|
 | Header `X-Requested-With: felice` | Needed on **every non-GET** request, including sign-in. Without it the answer is `403`. |
-| Session cookie `fp_session` | Needed on everything except `/auth/*`. Without a valid cookie the answer is `401`. |
+| Session cookie `fp_session` | Needed on everything except `/auth/login`, `/auth/logout` and `/auth/me`. Without a valid cookie the answer is `401`. |
 | `Content-Type: application/json` | For requests with a JSON body. |
 
 ## 2. Errors
@@ -45,36 +46,48 @@ Errors are returned as `{ "error": "message" }` with a status code:
 |---|---|
 | 400 | The input is invalid (message says which field), or the action is not allowed in this scope. |
 | 401 | Not signed in, or the session expired. |
-| 403 | The `X-Requested-With` header is missing. |
-| 404 | Organisation, week, line or recurring cost not found, **or it belongs to a different organisation**. |
-| 409 | The week already exists for that organisation. |
+| 403 | The `X-Requested-With` header is missing; **or** the account may not do this (a view-only user changing data, a non-admin on `/admin` or `/backup`, a non-super user on `/master`); **or** the person is using a temporary password (`{ "code": "password_change_required" }`); **or** sign-in to a disabled account. |
+| 404 | Organisation, week, line or recurring cost not found, **or it belongs to a different organisation**, **or the person has no access to that organisation** (the answer is the same as for one that does not exist). |
+| 409 | The week already exists for that organisation; a username is taken; the change would leave the app without an active super user or admin, or would disable, delete or demote yourself; or it would delete the last organisation. |
 | 413 | The JSON body (over 100 kB) or upload (over 10 MB) is too large. |
-| 429 | Too many failed sign-in attempts. Try again in 15 minutes. |
+| 429 | Too many failed sign-in attempts (per address, per username, or across all addresses). Try again later. |
 | 500 | Unexpected server error (details are in the server log, not in the response). |
 
 ## 3. Authentication
 
 ### `POST /api/auth/login`
-Body: `{ "password": "…" }`. On success returns `{ "ok": true }` and sets the `fp_session` cookie (HttpOnly, SameSite=Strict, 12 hours).
-`401` for a wrong password. `429` after 5 failures within 15 minutes from the same address.
+Body: `{ "username": "…", "password": "…" }` (the username is not case sensitive). On success returns `{ "ok": true, "user": { "id", "username", "displayName", "role", "mustChangePassword", "assignments" } }` and sets the `fp_session` cookie (HttpOnly, SameSite=Strict, 12 hours).
+
+`401 { "error": "Incorrect username or password" }` for a wrong username or password (the same answer for both). `403` for a disabled account, said only to someone who gave the right password. `429` after 5 failures within 15 minutes for the same address or the same username, or 50 across all addresses within 5 minutes.
 
 ### `POST /api/auth/logout`
 Clears the cookie. Returns `{ "ok": true }`.
 
 ### `GET /api/auth/me`
-Returns `{ "authenticated": true | false }`. Never returns 401.
+Returns `{ "authenticated": false }`, or `{ "authenticated": true, "user": { … } }` with the same `user` as sign-in. Never returns 401. It works while the person still has to choose a password, so the screen knows what to show.
+
+### `POST /api/auth/password`
+
+Body: `{ "currentPassword": "…", "newPassword": "…" }`. The signed-in person chooses a new password (12 to 200 characters, not containing their username, different from the current one). Returns `{ "ok": true, "user": { … } }` and a fresh cookie; every other session of theirs ends. `400` if the current password is wrong or the new one is refused (wrong guesses count towards the limit for that username, then `429`). This is the **only** call that works while `mustChangePassword` is true.
 
 ## 4. Organisations
 
 ### `GET /api/orgs`
+
+Only the organisations the signed-in person may open, each with their `permission` (`"full"` or `"view"`). A super user gets all of them with `full`; an admin gets an empty list.
+
 ```json
 [
-  { "id": 1, "slug": "felice", "name": "Felice", "color": "#4338ca" },
-  { "id": 2, "slug": "alur",   "name": "Alur",   "color": "#0f766e" }
+  { "id": 1, "slug": "felice", "name": "Felice", "color": "#0b8a8f", "linkColor": "#1d4ed8", "hasLogo": false, "logoVersion": 0, "permission": "full" },
+  { "id": 2, "slug": "alur",   "name": "Alur",   "color": "#5b1f52", "linkColor": null,      "hasLogo": true,  "logoVersion": 3, "permission": "view" }
 ]
 ```
 
-Everything in sections 5 to 9 lives under **`/api/orgs/:org`**, where `:org` is the slug. An unknown slug answers `404 { "error": "Organisation not found" }`. Each organisation sees only its own data.
+Everything in sections 5 to 9 lives under **`/api/orgs/:org`**, where `:org` is the slug. An unknown slug, or one the person has no access to, answers `404 { "error": "Organisation not found" }`. With `view` permission every request other than GET answers `403 { "error": "You have view-only access to Alur" }` and changes nothing. Each organisation sees only its own data.
+
+### `GET /api/orgs/:org/logo`
+
+The uploaded logo (`image/png`, `image/jpeg` or `image/webp`), for anyone who may open the organisation and for admins. `404` when there is none. Add `?v=<logoVersion>` so browsers fetch a new picture after it changes.
 
 ## 5. Weeks
 
@@ -219,7 +232,7 @@ A DJ can be in a week once, whatever the capitalisation of the name (`409 "DJ A 
 #### `POST /api/orgs/:org/weeks/:id/resident-djs/import?dryRun=1`
 Bulk import. Send an **`.xlsx` or `.csv`** file as the raw request body (`Content-Type: application/octet-stream`, up to 2 MB, up to 200 DJs). The file needs a header row with a **Name** (or **DJ**) column and a **Rate** (or **Fee**, **Amount**) column; **Notes** and **Slots** (or **Nights**, a whole number from 1 to 14) are optional. A title above the header is fine. CSV can use commas, semicolons or tabs. Rates can be written `1500`, `R1 500,50` or `1,500.50`.
 
-New DJs are added, DJs already in the week get the new rate (and notes and slots, if given), and no DJ is removed. An empty or missing Slots keeps a listed DJ's slots (1 for a new DJ); a number outside 1 to 14 skips the row. Each row of the preview has `slots` and, for a DJ already listed, `currentSlots`. The DJs are put in the order of the file, ahead of any DJs that were already there but are not in it. **Importing into a week also deletes that week's lump-sum Resident DJs lines** (`category` `resident`, `isDj` false, such as the recurring Resident DJs cost copied into the week), so only the DJs make up the cost. Importing into the recurring list does not touch the recurring cost. Repeated names and unreadable rows are skipped and reported in `warnings`. All or nothing: a database error saves none.
+New DJs are added, DJs already in the week get the new rate (and notes and slots, if given), and no DJ is removed. An empty or missing Slots keeps a listed DJ's slots (1 for a new DJ); a number outside 1 to 14 skips the row. Each row of the preview has `slots` and, for a DJ already listed, `currentSlots`. The DJs are put in the order of the file, ahead of any DJs that were already there but are not in it. **Importing into a week also deletes that week's lump-sum Resident DJs lines** (`category` `resident`, `isDj` false, such as the recurring Resident DJs cost copied into the week), so only the DJs make up the cost. Importing into the recurring list does not touch the recurring cost. Unreadable rows are skipped and reported in `warnings`. **A DJ listed more than once is one DJ with that many slots** (one per row, or the rows' Slots added up, up to 14; extra rows are skipped and reported): the rate is the rows' rate, or their average when they differ (reported, so the total stays the file's). All or nothing: a database error saves none.
 
 With `dryRun=1` nothing is saved. The response is the same either way:
 ```json
@@ -369,7 +382,7 @@ Downloads an Excel file: a **Summary** sheet (period rows, categories, totals) a
 
 ## 9a. Backup and restore
 
-These cover the **whole database** (every organisation), so they are not under `/api/orgs/:org`.
+These cover the **whole database** (every organisation), so they are not under `/api/orgs/:org`. They are for **admins only** (`403` for anyone else). A backup file leaves out the users and their passwords, and a restore never changes who can sign in.
 
 ### `GET /api/backup`
 Returns a consistent copy of the database as one SQLite file (`application/octet-stream`, `Content-Disposition: attachment; filename=planner-backup-<date>.db`, `Cache-Control: no-store`). Safe while the app is in use.
@@ -384,7 +397,7 @@ The backup file as the **raw request body**. With `dryRun=1` it only checks the 
   "safetyCopy": null }
 ```
 
-`applied` is `true` and `safetyCopy` is the saved file's name once restored. `current` is always the data as it was before. A file that is empty, not a SQLite file, not the planner's, damaged (failed integrity or foreign-key check), made for other companies, too old to be brought up to date, or that cannot be loaded answers `400` and leaves the data as it was. The upload can be up to 200 MB.
+`applied` is `true` and `safetyCopy` is the saved file's name once restored. `current` is always the data as it was before. A company in the file is either already here (same id and address) or not here at all, in which case the restore recreates it (this is how a deleted company is undone); a company that shares only its id or only its address with one here is a different company and the file is refused. A company added since the backup was made is not in the file, so `backup.orgs` lacks it and restoring empties it. A file that is empty, not a SQLite file, not the planner's, damaged (failed integrity or foreign-key check), made for a different company (an id or address that clashes), too old to be brought up to date, or that cannot be loaded answers `400` and leaves the data as it was. The upload can be up to 200 MB.
 
 ## 9. Import
 
@@ -434,6 +447,46 @@ Downloads the file (`Content-Disposition: attachment`). `404` for an unknown id.
 | `actual-expenditure` | `actual-expenditure-template.xlsx` | [`POST /orgs/:org/actuals/sheets`](#post-apiorgsorgactualssheets) and `…/actuals/import`: two example weekly tabs |
 
 Every workbook template has a **READ ME** sheet that explains its columns.
+
+## 9c. Administration (admins only)
+
+Everything under `/api/admin` answers `403` to anyone who is not an admin. A password is never returned, except the temporary one, once, when it is made.
+
+### `GET /api/admin/users`
+
+Every user: `{ id, username, displayName, role, mustChangePassword, active, lastSignIn, created, organisations: [{ slug, permission }] }`. `role` is `superuser`, `admin` or `user`; only a `user` has `organisations`.
+
+### `POST /api/admin/users`
+
+Body: `{ username, displayName?, role, organisations?: [{ slug, permission: "view" | "full" }], password? }`. Without `password` the server makes one. Returns `201 { user, temporaryPassword }`; the person must choose their own at first sign-in. `400` for a bad username (3 to 60 of letters, digits and `. _ @ -`), role, permission or unknown organisation, or a weak password; `409` if the username (not case sensitive) is taken.
+
+### `PUT /api/admin/users/:id`
+
+Body: `{ username, displayName?, role, organisations? }`. Returns the user. A change of role or organisations ends the person's sessions; a change of name does not. `409` when it would change your own role, or demote the last active super user or admin.
+
+### `POST /api/admin/users/:id/disable` · `POST /api/admin/users/:id/enable`
+
+Disabling ends the person's sessions. `409` for yourself and for the last active super user or admin.
+
+### `POST /api/admin/users/:id/reset-password`
+
+Body (optional): `{ password }`. Returns `{ user, temporaryPassword }` and sets `mustChangePassword`; their sessions end. `409` for yourself (use `/auth/password`).
+
+### `DELETE /api/admin/users/:id`
+
+`204`. `409` for yourself and for the last active super user or admin.
+
+### `GET /api/admin/organisations` · `POST /api/admin/organisations` · `PUT /api/admin/organisations/:id`
+
+Body for the last two: `{ name, color, linkColor? }`. `name` is 2 to 60 characters; its address (`slug`) is made from it (lower case, digits and hyphens, with `-2`, `-3` added if taken) and never changes. `color` is `#rrggbb` and must be dark enough for white text on 80% of it (contrast 4.5:1); `linkColor` is optional and needs 4.5:1 on white. A new organisation works at once.
+
+### `DELETE /api/admin/organisations/:id`
+
+Body: `{ "confirmName": "Exact Name" }` (must equal the organisation's name; surrounding spaces are ignored). Deletes the organisation and everything in it: weeks with their lines, riders and lump sums, imported actuals, recurring costs, rider prices, the budget setting and the logo, and every person's access to it. The people who had access are signed out and can sign in again with the access they still have. First saves a copy of the whole database (without users) as `before-delete-<slug>-<date and time>.db` in the backup folder. Returns `{ "safetyCopy": "<file name>" }`. `400` when `confirmName` does not match, `404` for an unknown id, `409` for the last remaining organisation. Other organisations are not changed. To undo it, restore the saved file with `POST /api/backup/restore`: the organisation comes back with its id, data, logo and colours (but not anyone's access).
+
+### `PUT /api/admin/organisations/:id/logo` · `DELETE /api/admin/organisations/:id/logo`
+
+The image as the **raw request body**: PNG, JPEG or WebP, up to 1 MB, recognised by its first bytes (not by what the browser claims). `400` otherwise. Each change raises `logoVersion`.
 
 ## 9b. Budget model
 
@@ -536,7 +589,7 @@ Planned against actual. The response holds `planned` and `actual` and leaves the
 
 ## 11. Master (combined) endpoints
 
-These read across **all organisations** and are read-only. Every response includes the per-organisation breakdown, keyed by slug.
+These read across **all organisations** and are read-only. They are for **super users** only (`403` for everyone else). Every response includes the per-organisation breakdown, keyed by slug.
 
 ### `GET /api/master/summary?from=…&to=…&groupBy=month|week`
 Same shape as the single-organisation summary, with `byOrg` filled in for every organisation. In the `week` view, the same week number in both companies is one row.
@@ -585,7 +638,7 @@ H='X-Requested-With: felice'
 
 # sign in and keep the cookie
 curl -s -c jar -X POST -H "$H" -H 'Content-Type: application/json' \
-     -d '{"password":"YOUR_PASSWORD"}' $BASE/auth/login
+     -d '{"username":"owner","password":"YOUR_PASSWORD"}' $BASE/auth/login
 
 # add an Alur week with its recurring costs
 curl -s -b jar -X POST -H "$H" -H 'Content-Type: application/json' \
@@ -596,6 +649,6 @@ curl -s -b jar -X POST -H "$H" -H 'Content-Type: application/json' \
      -d '{"category":"headline","name":"Maphorisa","amount":40000,"riderCost":4000}' \
      $BASE/orgs/alur/weeks/1/items
 
-# combined monthly report for 2026
+# combined monthly report for 2026 (a super user)
 curl -s -b jar "$BASE/master/summary?from=2026-01&to=2026-12&groupBy=month"
 ```

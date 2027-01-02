@@ -253,9 +253,9 @@ describe('the budget report', () => {
 describe('the saved budget and backups', () => {
   test('a restore brings back the percentages that were saved', async () => {
     await app.call('PUT', '/orgs/felice/budget', { percent: 7.5 });
-    const backup = (await app.call('GET', '/backup')).buffer;
+    const backup = (await (await app.admin()).call('GET', '/backup')).buffer;
     await app.call('PUT', '/orgs/felice/budget', { percent: -3 });
-    assert.equal((await app.upload('/backup/restore', backup)).status, 200);
+    assert.equal((await (await app.admin()).upload('/backup/restore', backup)).status, 200);
     assert.equal((await get(`/orgs/felice/budget?${range}`)).body.orgs[0].percent, 7.5);
   });
 });

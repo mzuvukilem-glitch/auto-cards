@@ -6,11 +6,11 @@ import type { Organisation } from '../../shared/types.ts';
 // Amounts are stored as integer cents to avoid floating-point drift in totals.
 // `amount_cents` is the rate for headline acts and hosts. `rider_cents` is that booking's rider cost.
 
-/** The companies the planner manages. Add a row here (and restart) to add another organisation. */
-const ORGANISATIONS: { slug: string; name: string; color: string; previousColor: string }[] = [
-  // Felice: turquoise. Alur: deep plum. `previousColor` is what databases made before the rebrand still hold.
-  { slug: 'felice', name: 'Felice', color: '#0b8a8f', previousColor: '#4338ca' },
-  { slug: 'alur', name: 'Alur', color: '#5b1f52', previousColor: '#0f766e' },
+/** The companies a new database starts with. Further organisations are added and deleted by an administrator in the app. */
+const ORGANISATIONS: { slug: string; name: string; color: string; previousColor: string; linkColor: string | null }[] = [
+  // Felice: turquoise with azul blue links. Alur: deep plum. `previousColor` is what databases made before the rebrand still hold.
+  { slug: 'felice', name: 'Felice', color: '#0b8a8f', previousColor: '#4338ca', linkColor: '#1d4ed8' },
+  { slug: 'alur', name: 'Alur', color: '#5b1f52', previousColor: '#0f766e', linkColor: null },
 ];
 
 const ORGANISATIONS_DDL = `
@@ -127,6 +127,30 @@ CREATE TABLE IF NOT EXISTS actual_sections (
   sort           INTEGER NOT NULL DEFAULT 0
 );
 
+-- The people who use the app. A super user sees and edits everything, an admin only administers (users, organisations,
+-- backups), and a user works in the organisations assigned to them in user_orgs. Passwords are stored hashed.
+-- session_version goes up whenever a password, role, assignment or the active flag changes, which ends that user's sessions.
+CREATE TABLE IF NOT EXISTS users (
+  id                   INTEGER PRIMARY KEY,
+  username             TEXT    NOT NULL,
+  display_name         TEXT    NOT NULL DEFAULT '',
+  role                 TEXT    NOT NULL CHECK (role IN ('superuser', 'admin', 'user')),
+  password_hash        TEXT    NOT NULL,
+  must_change_password INTEGER NOT NULL DEFAULT 1 CHECK (must_change_password IN (0, 1)),
+  active               INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+  session_version      INTEGER NOT NULL DEFAULT 1,
+  created_at           TEXT    NOT NULL DEFAULT (datetime('now')),
+  last_login_at        TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users (lower(username));
+CREATE TABLE IF NOT EXISTS user_orgs (
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  org_id     INTEGER NOT NULL REFERENCES organisations(id),
+  permission TEXT    NOT NULL CHECK (permission IN ('view', 'full')),
+  PRIMARY KEY (user_id, org_id)
+);
+CREATE INDEX IF NOT EXISTS user_orgs_org ON user_orgs (org_id);
+
 CREATE INDEX IF NOT EXISTS weeks_org ON weeks (org_id);
 CREATE INDEX IF NOT EXISTS actual_weeks_org ON actual_weeks (org_id);
 CREATE INDEX IF NOT EXISTS actual_sections_week ON actual_sections (actual_week_id);
@@ -141,6 +165,7 @@ export function openDb(path: string): DatabaseSync {
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
 
   db.exec(ORGANISATIONS_DDL);
+  migrateOrganisationBranding(db);
   seedOrganisations(db);
   migrateToOrganisations(db, path); // must run before SCHEMA: it rebuilds an old weeks table
   db.exec(SCHEMA);
@@ -159,27 +184,51 @@ export function openDb(path: string): DatabaseSync {
  */
 export const COUNTED_ITEM = `NOT (i.category = 'resident' AND i.dj = 0 AND EXISTS (SELECT 1 FROM items d WHERE d.week_id = i.week_id AND d.dj = 1))`;
 
+/**
+ * Puts Felice and Alur into a database that has never had them. It runs once per database (the database's user_version
+ * records it), so an organisation an administrator deletes does not come back the next time the server starts.
+ */
 function seedOrganisations(db: DatabaseSync) {
+  if (Number((db.prepare('PRAGMA user_version').get() as Record<string, unknown>).user_version) >= 1) return;
   const insert = db.prepare('INSERT OR IGNORE INTO organisations (slug, name, color, sort) VALUES (?, ?, ?, ?)');
   // An organisation still on its old default colour moves to the new one. A colour that was set by hand is left alone.
   const recolour = db.prepare('UPDATE organisations SET color = ? WHERE slug = ? AND color = ?');
+  const setLink = db.prepare('UPDATE organisations SET link_color = ? WHERE slug = ? AND link_color IS NULL');
   ORGANISATIONS.forEach((o, i) => {
     insert.run(o.slug, o.name, o.color, i + 1);
     recolour.run(o.color, o.slug, o.previousColor);
+    if (o.linkColor) setLink.run(o.linkColor, o.slug);
   });
+  db.exec('PRAGMA user_version = 1');
 }
 
 export function listOrganisations(db: DatabaseSync): Organisation[] {
-  return (db.prepare('SELECT id, slug, name, color FROM organisations ORDER BY sort, id').all() as Record<string, unknown>[]).map((r) => ({
+  return (
+    db
+      .prepare('SELECT id, slug, name, color, link_color, logo_version, (logo IS NOT NULL) AS has_logo FROM organisations ORDER BY sort, id')
+      .all() as Record<string, unknown>[]
+  ).map((r) => ({
     id: Number(r.id),
     slug: String(r.slug),
     name: String(r.name),
     color: String(r.color),
+    linkColor: r.link_color === null ? null : String(r.link_color),
+    hasLogo: Number(r.has_logo) === 1,
+    logoVersion: Number(r.logo_version),
   }));
 }
 
 const columnsOf = (db: DatabaseSync, table: string) =>
   (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+
+/** Databases from before organisations could have a logo and a second colour. An uploaded logo is kept in the database so a backup holds it. */
+function migrateOrganisationBranding(db: DatabaseSync) {
+  const have = columnsOf(db, 'organisations');
+  if (!have.includes('link_color')) db.exec('ALTER TABLE organisations ADD COLUMN link_color TEXT');
+  if (!have.includes('logo')) db.exec('ALTER TABLE organisations ADD COLUMN logo BLOB');
+  if (!have.includes('logo_type')) db.exec('ALTER TABLE organisations ADD COLUMN logo_type TEXT');
+  if (!have.includes('logo_version')) db.exec('ALTER TABLE organisations ADD COLUMN logo_version INTEGER NOT NULL DEFAULT 0');
+}
 
 /**
  * Databases from before organisations existed: every week and recurring cost belongs to Felice.

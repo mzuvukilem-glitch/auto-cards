@@ -302,7 +302,7 @@ describe('resident DJs, payment schedules and recurring costs', () => {
     const preview = await app.upload(`/orgs/felice/weeks/${week.id}/resident-djs/import?dryRun=1`, csv);
     assert.deepEqual([preview.body.applied, preview.body.added, preview.body.warnings.length], [false, 2, 1]);
     const done = await app.upload(`/orgs/felice/weeks/${week.id}/resident-djs/import`, csv);
-    assert.deepEqual([done.body.applied, done.body.added, done.body.total], [true, 2, 2200.5]);
+    assert.deepEqual([done.body.applied, done.body.added, done.body.total], [true, 2, 2205.5]); // DJ A is listed twice (R 1 000 and R 5): two slots at R 502,50, plus DJ B at R 1 200,50
     const rerate = await app.upload(`/orgs/felice/weeks/${week.id}/resident-djs/import?dryRun=true`, 'Name,Rate\nDJ A,1100\n');
     assert.equal(rerate.body.updated, 1);
     error(await app.upload(`/orgs/felice/weeks/${week.id}/resident-djs/import`, 'nothing useful here'), 400, /No header row found/);
@@ -599,7 +599,7 @@ describe('the master (combined) view', () => {
 async function cookieHeader(): Promise<string> {
   const res = await app.bare('POST', '/api/auth/login', {
     headers: { 'content-type': 'application/json', 'x-requested-with': 'felice' },
-    body: JSON.stringify({ password: (await import('./support.ts')).PASSWORD }),
+    body: JSON.stringify({ username: 'owner', password: (await import('./support.ts')).PASSWORD }),
   });
   return res.headers.get('set-cookie')!.split(';')[0]!;
 }

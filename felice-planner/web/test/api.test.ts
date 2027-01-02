@@ -18,8 +18,8 @@ describe('request plumbing', () => {
 
   it('sends a JSON body with a JSON content type', async () => {
     const mock = mockApi({ 'POST /auth/login': { ok: true } });
-    await api.login('s3cret');
-    expect(mock.calls[0]!.body).toEqual({ password: 's3cret' });
+    await api.login('sam', 's3cret');
+    expect(mock.calls[0]!.body).toEqual({ username: 'sam', password: 's3cret' });
     expect(mock.calls[0]!.headers).toEqual({ 'X-Requested-With': 'felice', 'Content-Type': 'application/json' });
   });
 
@@ -37,7 +37,7 @@ describe('request plumbing', () => {
 
   it('turns a failed response into an ApiError carrying the server message and status', async () => {
     mockApi({ 'POST /auth/login': fail(400, 'Wrong password') });
-    const err = await api.login('x').catch((e: unknown) => e);
+    const err = await api.login('sam', 'x').catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err).toMatchObject({ message: 'Wrong password', status: 400 });
   });
@@ -66,7 +66,7 @@ describe('401 handling', () => {
     const handler = vi.fn();
     onUnauthorized(handler);
     mockApi({ 'POST /auth/login': fail(401, 'Wrong password') });
-    await expect(api.login('nope')).rejects.toMatchObject({ message: 'Wrong password' });
+    await expect(api.login('sam', 'nope')).rejects.toMatchObject({ message: 'Wrong password' });
     expect(handler).not.toHaveBeenCalled();
   });
 

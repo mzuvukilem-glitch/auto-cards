@@ -6,8 +6,12 @@ import { applyAdjustments, listSheets, loadWorkbook, readSheet, summarise, toPre
 import { TEMPLATES, templateById } from './templates.ts';
 import { buildBudgetExport, buildExport, buildMonthPaymentSchedules, buildPaymentSchedule, parseHosts, parseResidentDjs, parseRiderPrices, parseWorkbook } from './excel.ts';
 import type { NewDj, NewItem, NewPrice, NewRiderLine } from './repo.ts';
+import { adminRoutes } from './admin.ts';
+import { permissionIn, requireRole, userOf, visibleOrganisations } from './auth.ts';
+import type { OrganisationStore } from './organisations.ts';
 import type { Backups } from './snapshot.ts';
 import type { Scope, Stores } from './stores.ts';
+import type { UserStore } from './users.ts';
 import * as v from './validate.ts';
 
 type Body = Record<string, unknown>;
@@ -141,14 +145,28 @@ function groupBy(value: unknown): GroupBy {
   throw new v.HttpError(400, 'groupBy must be "month" or "week"');
 }
 
-export function apiRoutes(stores: Stores, backups: Backups): Router {
+export function apiRoutes(stores: Stores, backups: Backups, users: UserStore, organisations: OrganisationStore): Router {
   const root = Router();
 
+  // Only the organisations this person may open, each with what they may do there.
   root.get('/orgs', (_req, res) => {
-    res.json(stores.organisations);
+    res.json(visibleOrganisations(userOf(res), stores.organisations));
   });
 
-  // --- Backup and restore (the whole database, both companies) -----------------------
+  // A company's logo. Anyone who may open the company can load it, and so can an administrator (who sets it up).
+  root.get('/orgs/:org/logo', (req, res) => {
+    const slug = String(req.params.org);
+    const user = userOf(res);
+    const logo = user.role === 'admin' || permissionIn(user, slug) ? organisations.logo(slug) : undefined;
+    if (!logo) throw new v.HttpError(404, 'No logo');
+    res.set('Cache-Control', 'private, max-age=31536000, immutable').type(logo.type).send(logo.data);
+  });
+
+  // --- Administration: users, organisations, backup and restore (administrators only) ---------------
+  root.use('/admin', requireRole('admin'), adminRoutes(users, organisations, stores, backups));
+
+  // --- Backup and restore (the whole database, every company) -----------------------
+  root.use('/backup', requireRole('admin'));
   root.get('/backup', (_req, res) => {
     const { data, filename } = backups.download();
     res.set('Cache-Control', 'no-store').type('application/octet-stream').attachment(filename).send(data);
@@ -158,7 +176,13 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
   root.post('/backup/restore', express.raw({ type: () => true, limit: '200mb' }), (req, res) => {
     const data = req.body;
     if (!Buffer.isBuffer(data) || data.length === 0) throw new v.HttpError(400, 'Upload a backup (.db) file');
-    res.json(isDryRun(req) ? backups.check(data) : backups.restore(data));
+    if (isDryRun(req)) {
+      res.json(backups.check(data));
+      return;
+    }
+    const result = backups.restore(data);
+    stores.refresh(); // a company that was deleted and is in the backup is back
+    res.json(result);
   });
 
   // --- Import templates --------------------------------------------------------
@@ -558,9 +582,16 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
   root.use(
     '/orgs/:org',
     (req, res, next) => {
-      const scope = stores.forOrg(String(req.params.org));
+      const slug = String(req.params.org);
+      const permission = permissionIn(userOf(res), slug);
+      const scope = permission ? stores.forOrg(slug) : undefined;
+      // Someone with no access to a company gets the same answer as for one that does not exist.
       if (!scope) {
         res.status(404).json({ error: 'Organisation not found' });
+        return;
+      }
+      if (permission === 'view' && req.method !== 'GET' && req.method !== 'HEAD') {
+        res.status(403).json({ error: `You have view-only access to ${scope.orgs[0]!.name}` });
         return;
       }
       res.locals.scope = scope;
@@ -573,6 +604,7 @@ export function apiRoutes(stores: Stores, backups: Backups): Router {
   // Master (all organisations combined, read-only): /api/master/...
   // ===========================================================================
   const master = Router();
+  master.use(requireRole('superuser'));
   master.use((_req, res, next) => {
     res.locals.scope = stores.all();
     next();

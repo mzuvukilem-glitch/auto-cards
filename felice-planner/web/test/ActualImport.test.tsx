@@ -394,7 +394,8 @@ describe('previewing a week', () => {
     expect(screen.queryByRole('heading', { name: /from tab/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('heading', { name: /from tab/ });
-    fireEvent.change(select('Year'), { target: { value: '2027' } });
+    // A year other than the one the form starts on, whatever today's date is.
+    fireEvent.change(select('Year'), { target: { value: String(new Date().getFullYear() + 1) } });
     expect(screen.queryByRole('heading', { name: /from tab/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('heading', { name: /from tab/ });

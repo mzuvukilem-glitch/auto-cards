@@ -1,7 +1,7 @@
 // The assembled server: headers, sign-in over HTTP, the guard on /api, the built web app, and the error handler.
 import assert from 'node:assert/strict';
 import { after, before, describe, mock, test } from 'node:test';
-import { start, fakeWebDist, PASSWORD, type Running } from './support.ts';
+import { start, fakeWebDist, PASSWORD, USERNAME, type Running } from './support.ts';
 
 const HTML = { accept: 'text/html' };
 let app: Running;
@@ -40,11 +40,11 @@ describe('signing in over HTTP', () => {
   const json = { 'content-type': 'application/json', 'x-requested-with': 'felice' };
 
   test('the right password gives a cookie, which then opens the API; /auth/me and sign-out agree', async () => {
-    const wrong = await app.bare('POST', '/api/auth/login', { headers: json, body: JSON.stringify({ password: 'nope' }) });
+    const wrong = await app.bare('POST', '/api/auth/login', { headers: json, body: JSON.stringify({ username: USERNAME, password: 'nope' }) });
     assert.equal(wrong.status, 401);
     assert.equal(wrong.headers.get('set-cookie'), null);
 
-    const ok = await app.bare('POST', '/api/auth/login', { headers: json, body: JSON.stringify({ password: PASSWORD }) });
+    const ok = await app.bare('POST', '/api/auth/login', { headers: json, body: JSON.stringify({ username: USERNAME, password: PASSWORD }) });
     assert.equal(ok.status, 200);
     const setCookie = ok.headers.get('set-cookie')!;
     assert.match(setCookie, /^fp_session=/);
@@ -54,7 +54,10 @@ describe('signing in over HTTP', () => {
     const cookie = setCookie.split(';')[0]!;
 
     const me = await app.bare('GET', '/api/auth/me', { headers: { cookie } });
-    assert.deepEqual(me.body, { authenticated: true });
+    assert.equal(me.body.authenticated, true);
+    assert.equal(me.body.user.username, USERNAME);
+    assert.equal(me.body.user.role, 'superuser');
+    assert.equal(JSON.stringify(me.body).includes('hash'), false, 'no password hash is ever sent');
     const orgs = await app.bare('GET', '/api/orgs', { headers: { cookie } });
     assert.deepEqual(orgs.body.map((o: { slug: string }) => o.slug), ['felice', 'alur']);
 
@@ -66,7 +69,7 @@ describe('signing in over HTTP', () => {
   test('with COOKIE_SECURE=true the cookie carries the Secure flag', async () => {
     const https = await start({ cfg: { cookieSecure: true } });
     try {
-      const ok = await https.bare('POST', '/api/auth/login', { headers: json, body: JSON.stringify({ password: PASSWORD }) });
+      const ok = await https.bare('POST', '/api/auth/login', { headers: json, body: JSON.stringify({ username: USERNAME, password: PASSWORD }) });
       assert.match(ok.headers.get('set-cookie')!, /Secure/i);
     } finally {
       await https.close();
@@ -74,7 +77,7 @@ describe('signing in over HTTP', () => {
   });
 
   test('a sign-in without the request header is a CSRF refusal, and a signed-out visitor is not signed in', async () => {
-    const res = await app.bare('POST', '/api/auth/login', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: PASSWORD }) });
+    const res = await app.bare('POST', '/api/auth/login', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: USERNAME, password: PASSWORD }) });
     assert.equal(res.status, 403);
     assert.deepEqual((await app.bare('GET', '/api/auth/me')).body, { authenticated: false });
   });
@@ -191,7 +194,7 @@ describe('the error handler', () => {
 async function cookieOf(running: Running): Promise<string> {
   const res = await running.bare('POST', '/api/auth/login', {
     headers: { 'content-type': 'application/json', 'x-requested-with': 'felice' },
-    body: JSON.stringify({ password: PASSWORD }),
+    body: JSON.stringify({ username: USERNAME, password: PASSWORD }),
   });
   return res.headers.get('set-cookie')!.split(';')[0]!;
 }
@@ -219,10 +222,11 @@ describe('the health check', () => {
   });
 });
 describe('behind a reverse proxy', () => {
+  // Each visitor tries their own made-up name, so it is the address limit that is being tested, not the limit per name.
   const wrong = (server: Running, forwardedFor: string) =>
     server.bare('POST', '/api/auth/login', {
       headers: { 'content-type': 'application/json', 'x-requested-with': 'felice', 'x-forwarded-for': forwardedFor },
-      body: JSON.stringify({ password: 'nope' }),
+      body: JSON.stringify({ username: `nobody-${forwardedFor}`, password: 'nope' }),
     });
   test('with TRUST_PROXY=1 the sign-in limit counts each visitor, not the proxy', async () => {
     const proxied = await start({ cfg: { trustProxy: 1 } });

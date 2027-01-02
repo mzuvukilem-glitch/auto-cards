@@ -5,6 +5,7 @@ import type { ItemInput, RiderLineInput } from './api.ts';
 import { ErrorBanner } from './components.tsx';
 import { errorMessage, money } from './lib.ts';
 import { CopyRiderPanel } from './CopyRider.tsx';
+import { useCanEdit } from './org.tsx';
 import { RiderCalculator, type RiderTools } from './RiderCalculator.tsx';
 
 /** How a list of lines is saved. The planner saves into a week; the recurring page saves into the standing list. */
@@ -43,6 +44,7 @@ export function CategorySection<T extends LineItem>({
   /** Shows a Slots column (the nights a Resident DJ plays in the week) and a field for it when adding. */
   withSlots?: boolean;
 }) {
+  const canEdit = useCanEdit();
   const withRider = hasRiderCost(category);
   const amountWord = withRider ? 'Rate' : (amountLabel ?? 'Amount');
   const rateTotal = items.reduce((s, i) => s + i.amount, 0);
@@ -101,9 +103,11 @@ export function CategorySection<T extends LineItem>({
               </>
             )}
             <th scope="col">Notes</th>
-            <th scope="col">
-              <span className="sr-only">Actions</span>
-            </th>
+            {canEdit && (
+              <th scope="col">
+                <span className="sr-only">Actions</span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -123,17 +127,19 @@ export function CategorySection<T extends LineItem>({
           ))}
         </tbody>
       </table>
-      <AddItemForm
-        actions={actions}
-        category={category}
-        label={label}
-        withRider={withRider}
-        withSlots={withSlots}
-        riderTools={rider}
-        amountWord={amountWord}
-        listId={suggestions.length ? listId : undefined}
-        onAdded={(item) => onItemsChange([...items, item as T])}
-      />
+      {canEdit && (
+        <AddItemForm
+          actions={actions}
+          category={category}
+          label={label}
+          withRider={withRider}
+          withSlots={withSlots}
+          riderTools={rider}
+          amountWord={amountWord}
+          listId={suggestions.length ? listId : undefined}
+          onAdded={(item) => onItemsChange([...items, item as T])}
+        />
+      )}
     </section>
   );
 }
@@ -186,6 +192,7 @@ function ItemRow({
   const [error, setError] = useState<string | null>(null);
   const [calcOpen, setCalcOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
+  const canEdit = useCanEdit();
   const calculated = (item.riderItems ?? 0) > 0;
   // Only a booking that has a rider can be copied.
   const copyTo = riderTools?.copyTo && (item.riderCost > 0 || calculated) ? riderTools.copyTo : undefined;
@@ -243,7 +250,7 @@ function ItemRow({
     <>
       <tr>
         <td>
-          <input aria-label="Name" value={name} maxLength={200} list={listId} onChange={(e) => setName(e.target.value)} onBlur={save} />
+          <input aria-label="Name" value={name} maxLength={200} list={listId} readOnly={!canEdit} onChange={(e) => setName(e.target.value)} onBlur={save} />
         </td>
         <td className="num">
           <input
@@ -253,6 +260,7 @@ function ItemRow({
             min={0}
             step="0.01"
             required
+            readOnly={!canEdit}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             onBlur={save}
@@ -269,6 +277,7 @@ function ItemRow({
                 max={MAX_SLOTS}
                 step={1}
                 required
+                readOnly={!canEdit}
                 value={slots}
                 onChange={(e) => setSlots(e.target.value)}
                 onBlur={save}
@@ -288,13 +297,13 @@ function ItemRow({
                 min={0}
                 step="0.01"
                 required
-                readOnly={calculated}
+                readOnly={calculated || !canEdit}
                 title={calculated ? 'Worked out in the rider calculator' : undefined}
                 value={rider}
                 onChange={(e) => setRider(e.target.value)}
                 onBlur={save}
               />
-              {riderTools && (
+              {riderTools && canEdit && (
                 <button
                   type="button"
                   className="rider-button"
@@ -305,7 +314,7 @@ function ItemRow({
                   {calculated ? `Rider: ${item.riderItems} item${item.riderItems === 1 ? '' : 's'}` : 'Calculate'}
                 </button>
               )}
-              {copyTo && (
+              {copyTo && canEdit && (
                 <button
                   type="button"
                   className="rider-button"
@@ -321,13 +330,15 @@ function ItemRow({
           </>
         )}
         <td>
-          <input aria-label={`Notes for ${item.name}`} value={notes} maxLength={1000} onChange={(e) => setNotes(e.target.value)} onBlur={save} />
+          <input aria-label={`Notes for ${item.name}`} value={notes} maxLength={1000} readOnly={!canEdit} onChange={(e) => setNotes(e.target.value)} onBlur={save} />
         </td>
-        <td>
-          <button type="button" className="icon-button" aria-label={`Remove ${item.name}`} onClick={remove}>
-            ✕
-          </button>
-        </td>
+        {canEdit && (
+          <td>
+            <button type="button" className="icon-button" aria-label={`Remove ${item.name}`} onClick={remove}>
+              ✕
+            </button>
+          </td>
+        )}
       </tr>
       {calcOpen && riderTools && (
         <tr>

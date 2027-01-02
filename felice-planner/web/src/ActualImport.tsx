@@ -3,7 +3,7 @@ import { MONTH_NAMES, VARIANCE_GROUPS, groupLabel, weekLabel } from '../../share
 import type { ActualImportPreview, ActualSheetList, ActualWeekSummary, WeekSummary } from '../../shared/types.ts';
 import { Card, ErrorBanner, Loading, TemplateLink } from './components.tsx';
 import { errorMessage, money, useAsync } from './lib.ts';
-import { useOrg } from './org.tsx';
+import { useCanEdit, useOrg } from './org.tsx';
 import { Var } from './variance.tsx';
 
 interface Known {
@@ -40,6 +40,7 @@ function weekOfSheet(list: ActualSheetList, name: string): number | null {
 /** Everything about actual expenditure on the Import & export page. */
 export function ActualsImport() {
   const { api } = useOrg();
+  const canEdit = useCanEdit();
   const known = useAsync(async () => {
     const [actuals, weeks] = await Promise.all([api.actuals(), api.weeks()]);
     return { actuals, weeks };
@@ -47,7 +48,7 @@ export function ActualsImport() {
 
   return (
     <>
-      <ImportCard known={known.data} onChanged={known.reload} />
+      {canEdit && <ImportCard known={known.data} onChanged={known.reload} />}
       <ImportedList known={known.data} loading={known.loading} error={known.error} onChanged={known.reload} />
     </>
   );
@@ -411,6 +412,7 @@ function Preview({
 
 function ImportedList({ known, loading, error, onChanged }: { known: Known | undefined; loading: boolean; error: string | null; onChanged: () => void }) {
   const { api } = useOrg();
+  const canEdit = useCanEdit();
   const [problem, setProblem] = useState<string | null>(null);
 
   async function remove(w: ActualWeekSummary) {
@@ -451,9 +453,11 @@ function ImportedList({ known, loading, error, onChanged }: { known: Known | und
                 <th scope="col" className="num">
                   Paid
                 </th>
-                <th scope="col">
-                  <span className="sr-only">Remove</span>
-                </th>
+                {canEdit && (
+                  <th scope="col">
+                    <span className="sr-only">Remove</span>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -470,11 +474,13 @@ function ImportedList({ known, loading, error, onChanged }: { known: Known | und
                     <td className="num">{money(w.total)}</td>
                     <td className="num">{planned === undefined ? '–' : <Var planned={planned} actual={w.total} />}</td>
                     <td className="num">{money(w.paid)}</td>
-                    <td>
-                      <button type="button" className="icon-button" aria-label={`Remove actuals for ${weekLabel(w.year, w.month, w.weekNo)}`} onClick={() => void remove(w)}>
-                        ✕
-                      </button>
-                    </td>
+                    {canEdit && (
+                      <td>
+                        <button type="button" className="icon-button" aria-label={`Remove actuals for ${weekLabel(w.year, w.month, w.weekNo)}`} onClick={() => void remove(w)}>
+                          ✕
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 );
               })}

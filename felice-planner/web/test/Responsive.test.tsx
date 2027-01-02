@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App.tsx';
 import { EDGE_ZONE, NARROW_QUERY, SWIPE_DISTANCE, useEdgeSwipe, useMediaQuery } from '../src/responsive.ts';
-import { ORGS, mockApi } from './helpers.tsx';
+import { ORGS, SUPER, mockApi, signedInAs } from './helpers.tsx';
 
 /** A screen whose width the test controls. `set` is what turning the phone or resizing the window does. */
 function screenWidth(narrow: boolean) {
@@ -122,7 +122,7 @@ describe('useEdgeSwipe', () => {
 
 describe('the menu on a phone and on a computer', () => {
   const quiet = {
-    'GET /auth/me': { authenticated: true },
+    'GET /auth/me': signedInAs(SUPER),
     'GET /orgs': ORGS,
     'GET /master/summary': { from: '', to: '', groupBy: 'month', rows: [], totals: { byCategory: {}, total: 0, weeks: 0, byOrg: {} } },
     'GET /master/top': [],
@@ -217,9 +217,9 @@ describe('the menu on a phone and on a computer', () => {
   it('choosing a page closes the menu', async () => {
     const { user } = await open(true);
     await user.click(menuButton()!);
-    await user.click(screen.getByRole('link', { name: 'Backup & restore' }));
+    await user.click(screen.getByRole('link', { name: 'Combined reports' }));
     await waitFor(() => expect(sidebar().classList.contains('open')).toBe(false));
-    expect(await screen.findByRole('heading', { name: /Backup/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: /Combined reports/ })).toBeTruthy();
   });
 
   it('swiping in from the left edge opens it, and swiping left closes it', async () => {

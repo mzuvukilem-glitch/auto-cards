@@ -78,7 +78,7 @@ describe('planned weeks: the app\'s own format', () => {
     assert.equal(r.weeks[2]!.items[0]!.riderCents, 0);
   });
 
-  test('"Rider" works as the rider column heading, and the Resident DJ column marks individual DJs (once per week)', async () => {
+  test('"Rider" works as the rider column heading, and the Resident DJ column marks individual DJs (a repeat in a week is another slot)', async () => {
     const file = await workbook({
       'Line Items': [
         ['Year', 'Month', 'Week', 'Category', 'Name', 'Amount', 'Rider', 'Notes', 'Resident DJ'],
@@ -95,7 +95,8 @@ describe('planned weeks: the app\'s own format', () => {
     const items = r.weeks[0]!.items;
     assert.deepEqual(items.map((i) => [i.name, i.dj, i.riderCents]), [['A', false, 500], ['DJ One', true, 0], ['DJ Two', true, 0], ['DJ Three', true, 0], ['Lump', false, 0], ['MC', false, 0]]);
     assert.equal(items[0]!.notes, 'n');
-    assert.deepEqual(r.warnings, ['Line Items row 4 skipped: dj one is already in Nov 2026 W1']);
+    assert.equal(items[1]!.slots, 2, 'DJ One is listed twice in the week, so it has two slots');
+    assert.deepEqual(r.warnings, []);
   });
 
   test('a row with a problem is skipped and the problem is named; blank rows are ignored', async () => {
@@ -285,7 +286,7 @@ describe('resident DJ lists', () => {
     assert.equal(bare.djs[0]!.notes, '');
   });
 
-  test('rows that cannot be used are skipped and named, and repeats are reported', async () => {
+  test('rows that cannot be used are skipped and named, and a DJ listed twice with different rates is reported', async () => {
     const r = await parseResidentDjs(
       await workbook({
         L: [
@@ -302,7 +303,7 @@ describe('resident DJ lists', () => {
         ],
       }),
     );
-    assert.deepEqual(r.djs.map((d) => d.name), ['Good']);
+    assert.deepEqual(r.djs.map((d) => [d.name, d.rateCents, d.slots]), [['Good', 15000, 2]], 'listed twice: two slots, at the average rate');
     assert.deepEqual(r.warnings, [
       'Row 2 skipped: check the name',
       'Row 3 skipped: check the name (200 characters at most)',
@@ -310,7 +311,7 @@ describe('resident DJ lists', () => {
       'Row 5 skipped: check the rate',
       'Row 6 skipped: check the rate',
       'Row 7 skipped: check the rate',
-      'Row 10 skipped: good is already in the list',
+      'Good is listed 2 times with different rates. They are counted as 2 slots at the average rate, so the total is the same as in the file.',
     ]);
   });
 

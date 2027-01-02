@@ -214,9 +214,9 @@ describe('the report in the Excel export', () => {
 describe('lump sums and backups', () => {
   test('a restore brings back the lump sums that were set', async () => {
     const { w1 } = await seed();
-    const backup = (await app.call('GET', '/backup')).buffer;
+    const backup = (await (await app.admin()).call('GET', '/backup')).buffer;
     await app.call('PUT', `/orgs/felice/weeks/${w1}/allocations`, { resident: null, hosts: 42 });
-    assert.equal((await app.upload('/backup/restore', backup)).status, 200);
+    assert.equal((await (await app.admin()).upload('/backup/restore', backup)).status, 200);
     assert.deepEqual((await get(`/orgs/felice/weeks/${w1}`)).body.allocations, { resident: 5000, hosts: 1000 });
   });
 });

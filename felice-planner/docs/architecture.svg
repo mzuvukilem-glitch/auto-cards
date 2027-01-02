@@ -236,7 +236,7 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Ar
 <text class="b" x="1332" y="554.0" font-size="12.5">reconciliation with the original planner,</text>
 <text class="b" x="1332" y="570.5" font-size="12.5">rider cost, recurring and actuals.</text>
 <text class="b" x="1322" y="589.0" font-size="12.5">• Configuration: server/.env (PORT, HOST,</text>
-<text class="b" x="1332" y="605.5" font-size="12.5">APP_PASSWORD, SESSION_SECRET, DB_PATH,</text>
+<text class="b" x="1332" y="605.5" font-size="12.5">SESSION_SECRET, BOOTSTRAP_*, DB_PATH,</text>
 <text class="b" x="1332" y="622.0" font-size="12.5">COOKIE_SECURE)</text>
 <rect class="sec" x="1310" y="662.5" width="300" height="429.0" rx="10"/>
 <text class="t" x="1322" y="684.5" font-size="14">Security</text>

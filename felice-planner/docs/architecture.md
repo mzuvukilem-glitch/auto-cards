@@ -130,17 +130,21 @@ Routes: `/master`, `/master/reports`, `/master/actuals`, `/master/compare`, and 
 |---|---|
 | `index.ts` | Start-up: reads the settings (and stops with a message if they are weak), opens the database, listens, and shuts down cleanly on SIGINT and SIGTERM. |
 | `app.ts` | `createApp(config, db, webDist)` builds the Express app: security headers, parsers, the `/api` router, static files, error handler. It is a function, so the tests can start a server in-process on any port. |
-| `auth.ts` | Sign-in, sign-out, session check, rate limiting, and the CSRF header check. |
-| `config.ts` | Reads environment settings and refuses to start with a weak password or secret. |
-| `db.ts` | Opens the database, creates the schema, seeds the organisations, and runs upgrades. |
-| `stores.ts` | `createStores(db)` makes one **Scope** (`{ orgs, repo, reports }`) per organisation and one combined Scope. |
+| `auth.ts` | Sign-in with a username and password, sign-out, the session check (every request loads the user), the forced password change, changing your own password, rate limits (per address, per username and across all addresses), the per-organisation permission rules (`permissionIn`, `visibleOrganisations`), `requireRole`, and the CSRF header check. |
+| `users.ts` | Passwords (scrypt hash, policy, temporary passwords), the user store (users, their organisation assignments, session versions, the last-admin and last-super-user rules) and `bootstrapUsers` for the first accounts. |
+| `admin.ts` | The admin's routes under `/api/admin`: users (add, edit, disable, enable, reset password, delete) and organisations (add, edit, logo, delete). Deleting needs the organisation's name typed, refuses to remove the last organisation, and saves a copy first. |
+| `organisations.ts` | Adding, changing and deleting organisations: name, slug, brand and link colours (contrast checked), logo (type by signature, size). Deleting removes the organisation's weeks (and their lines, riders and lump sums), imported actuals, recurring costs, rider prices, budget setting and assignments in one transaction, and ends the sessions of the people who had access. |
+| `user.ts` | `npm run user:create` and `user:reset`: make an account, or a new temporary password, from the command line. |
+| `config.ts` | Reads environment settings and refuses to start with a weak secret. |
+| `db.ts` | Opens the database, creates the schema, and runs upgrades. Felice and Alur are put into a database **once**, when it is new (recorded in SQLite's `user_version`), so an organisation an administrator deletes stays deleted. |
+| `stores.ts` | `createStores(db)` makes one **Scope** (`{ orgs, repo, reports }`) per organisation and one combined Scope. `refresh()` picks up organisations added or changed by an admin without a restart. |
 | `repo.ts` | All reads and writes of weeks, line items, recurring costs, resident DJs (add, bulk import, payment schedule), riders and rider prices, and imported actuals. Takes the list of organisations it may touch. |
 | `reports.ts` | Summaries by month or week, top spend by name, comparisons, line-item listings, resident DJ bookings per month, slots per DJ for a period (`djSlots`), planned against actual (`variance`), and the budget model (`budget`). Every report takes a period whose ends may be a month or a week of a month (`YYYY-MM-W2`); SQL filters on the sortable number `(year*100+month)*100+week_no`. |
 | `excel.ts` | Builds exports and the payment schedule, and parses imports, resident DJ lists and rider price lists (ExcelJS). |
 | `templates.ts` | Builds the downloadable import templates (planned weeks, original planner layout, resident DJs as Excel and CSV, rider prices, actual expenditure) with example rows and a READ ME sheet. `GET /api/templates/:id` serves them. |
 | `actuals.ts` | Reads one tab of the weekly expense workbook: finds each section's SUBTOTAL, maps the section to a cost group, cross-checks the tab total, and applies any adjusted amounts. |
 | `backup.ts` | `npm run backup`: a safe single-file copy of the database. |
-| `snapshot.ts` | The Backup & restore page: `VACUUM INTO` for a download; for a restore, checks the uploaded file (SQLite header, integrity and foreign-key checks, the planner's tables, the same companies), brings a copy up to date with `openDb`, saves the current data to `server/backups/before-restore-*.db`, then copies every data table into the live database in one transaction on the open connection. |
+| `snapshot.ts` | The Backup & restore page and the safety copies. `VACUUM INTO` makes a download (and the copy saved before a restore or before an organisation is deleted); those copies leave out the users tables, and a restore never touches them. For a restore it checks the uploaded file (SQLite header, integrity and foreign-key checks, the planner's tables), brings a copy up to date with `openDb`, and refuses it only if a company in it clashes with one here (the same number under another address, or the same address under another number). A company that was deleted since is recreated from the file, with its logo and colours; one added since is not in the file, so its data is emptied. It saves the current data to `server/backups/before-restore-*.db`, then in one transaction on the open connection copies every data table into the live database. |
 | `routes.ts` | The HTTP endpoints. See the [API reference](api.md). |
 | `validate.ts` | Input checks and the `HttpError` type. Converts rand amounts to integer cents. |
 | `seed.ts`, `setup.ts` | Command-line helpers: load a workbook; create `.env`. |
@@ -171,6 +175,8 @@ Every SQL statement includes `org_id IN (…)` for that set. Write methods first
 ```mermaid
 erDiagram
     organisations ||--o{ weeks : "has"
+    users ||--o{ user_orgs : "is assigned"
+    organisations ||--o{ user_orgs : "is opened by"
     organisations ||--o{ recurring_items : "has"
     organisations ||--o{ actual_weeks : "has"
     organisations ||--o{ rider_prices : "has"
@@ -183,7 +189,26 @@ erDiagram
         text slug UK
         text name
         text color
+        text link_color
+        blob logo
+        text logo_type
+        int logo_version
         int sort
+    }
+    users {
+        int id PK
+        text username UK
+        text display_name
+        text role
+        text password_hash
+        int must_change_password
+        int active
+        int session_version
+    }
+    user_orgs {
+        int user_id FK
+        int org_id FK
+        text permission
     }
     weeks {
         int id PK
@@ -317,14 +342,14 @@ sequenceDiagram
     W->>A: GET /api/auth/me
     A-->>W: authenticated false
     W-->>U: Show sign-in page
-    U->>W: Enter password
+    U->>W: Enter username and password
     W->>A: POST /api/auth/login
-    Note over A: Check failures for this IP, compare password in constant time
+    Note over A: Check failures for this IP and username, check the scrypt hash in constant time
     A-->>W: 200 and Set-Cookie fp_session (HttpOnly, SameSite Strict)
     W->>A: GET /api/orgs (cookie plus X-Requested-With header)
-    A-->>W: Felice and Alur
+    A-->>W: The organisations this person may open
     W->>A: GET /api/orgs/felice/weeks
-    Note over A: Header present, cookie signature valid and not expired
+    Note over A: Header present, cookie signature valid and not expired, the user is loaded again and still matches, the person may open felice
     A-->>W: Weeks with totals
 ```
 
@@ -459,19 +484,21 @@ Foreign keys are turned off during the rebuild because dropping the old `weeks` 
 
 | Concern | Control |
 |---|---|
-| Authentication | One shared password. Compared by SHA-256 digest with `timingSafeEqual`, so timing does not reveal it. |
-| Sessions | Stateless signed cookie: `base64url(payload).HMAC-SHA256`. Payload holds only an expiry (12 hours). `HttpOnly`, `SameSite=Strict`, `Secure` when `COOKIE_SECURE=true`. Rotating `SESSION_SECRET` ends every session. |
-| Brute force | 5 failed sign-ins per 15 minutes per IP, then 429. |
+| Authentication | A username and password per person. Passwords are stored as salted **scrypt** hashes (`scrypt$N$r$p$salt$hash`, cost in the hash), at least 12 characters, not containing the username. An unknown username costs as much time as a wrong password, and the refusal is one message for both. |
+| Sessions | Signed cookie: `base64url({uid, v, exp}).HMAC-SHA256`, 12 hours. `HttpOnly`, `SameSite=Strict`, `Secure` when `COOKIE_SECURE=true`. **Every request loads the user again**, and `v` must equal the account's `session_version`, which goes up when the password is changed or reset, the account is disabled or enabled, or the role or organisations change. So those end the person's sessions at once, while rotating `SESSION_SECRET` ends everyone's. |
+| Authorisation | `requireSession` puts the user on the request. `/api/orgs/:org/*` needs a permission for that organisation (a user: what was assigned; a super user: full everywhere; an admin: none) and a non-GET needs `full`, otherwise 403. An organisation the person has no access to answers exactly like one that does not exist (404). `/api/master/*` is for super users, `/api/admin/*` and `/api/backup*` for admins. Every check is on the server; the screens only hide what would fail. |
+| Temporary passwords | A password an admin gave sets `must_change_password`. Until the person chooses their own, every request except `POST /api/auth/password` answers 403 `password_change_required`. |
+| Brute force | 5 failed sign-ins per 15 minutes per address and per username, and a brake of 50 failures per 5 minutes across all addresses, then 429. Changing your own password counts wrong current passwords against the username too. |
 | CSRF | `SameSite=Strict` plus a required custom header (`X-Requested-With: felice`) on every non-GET request. A cross-site form or image cannot set it. |
 | Injection | Every SQL statement is prepared with bound parameters. IN-lists are built from numeric ids only. |
 | Input | Each endpoint validates type, range and length (names 200, notes 1000, amounts up to 1,000,000,000, periods up to 60 months). JSON bodies are limited to 100 kB, uploads to 10 MB, and uploads must start with the ZIP signature. |
 | Browser hardening | `helmet`: strict Content-Security-Policy (`script-src 'self'`), HSTS, `nosniff`, frame and referrer policies. |
 | Network exposure | Listens on `127.0.0.1` by default. Put HTTPS in front before setting `HOST` to anything wider. |
-| Secrets | Startup fails if `APP_PASSWORD` is under 12 characters or `SESSION_SECRET` under 32. `.env` is git-ignored and created with mode `0600`. |
-| Data separation | Organisation scoping is enforced in the data layer; cross-organisation requests answer 404. |
+| Secrets | Startup fails if `SESSION_SECRET` is under 32 characters or a `BOOTSTRAP_*` password is weak. `.env` is git-ignored and created with mode `0600`. Backup files (download, `npm run backup`, the safety copy before a restore) leave out the `users` and `user_orgs` tables, so they never hold password hashes. |
+| Data separation | Organisation scoping is enforced in the data layer; cross-organisation requests answer 404. An uploaded logo is accepted only if its first bytes say PNG, JPEG or WebP (never SVG, which can carry script), is limited to 1 MB, and is served with its detected type and `nosniff`. |
 | Dependencies | Versions are pinned exactly. `uuid` is overridden to a patched release; `npm audit` reports no vulnerabilities. |
 
-**Not built:** separate logins per organisation, an audit trail of who changed what, and per-user roles. Anyone who can sign in can read and edit both companies.
+**Not built:** an audit trail of who changed what, email or two-step sign-in, and a self-service forgotten-password link (an admin resets passwords). Rules that keep the app usable: nobody can disable, delete or demote themselves, the last active super user and the last active admin cannot be removed, disabled or given another role, and the last organisation cannot be deleted. Deleting an organisation needs its name typed and saves a copy first.
 
 ## 7. Design decisions
 

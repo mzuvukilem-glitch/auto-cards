@@ -165,9 +165,10 @@ describe('bulk import of resident DJs', () => {
       ['DJ D', 0, 'unpaid guest'],
     ]);
     const parsed = await parseResidentDjs(file);
-    assert.deepEqual(parsed.djs.map((d) => [d.name, d.rateCents]), [['DJ A', 320000], ['DJ B', 150050], ['DJ D', 0]]);
+    // DJ A is listed twice (R 3 200 and R 99): two slots at the average rate, which keeps the file's total.
+    assert.deepEqual(parsed.djs.map((d) => [d.name, d.rateCents, d.slots]), [['DJ A', 164950, 2], ['DJ B', 150050, undefined], ['DJ D', 0, undefined]]);
     assert.equal(parsed.warnings.length, 3, parsed.warnings.join(' | '));
-    assert.ok(parsed.warnings.some((m) => m.includes('already in the list')));
+    assert.ok(parsed.warnings.some((m) => m.includes('listed 2 times with different rates')));
 
     const preview = felice.repo.previewResidentDjs(w.id, parsed.djs);
     assert.deepEqual(preview.rows.map((r) => [r.name, r.status, r.currentRate]), [['DJ A', 'update', 3000], ['DJ B', 'new', null], ['DJ D', 'new', null]]);
@@ -176,7 +177,7 @@ describe('bulk import of resident DJs', () => {
 
     const done = felice.repo.importResidentDjs(w.id, parsed.djs);
     assert.deepEqual([done.added, done.updated, done.unchanged, done.applied], [2, 1, 0, true]);
-    assert.equal(residentCost(felice), 3200 + 1500.5 + 0);
+    assert.equal(residentCost(felice), 3200 + 99 + 1500.5 + 0, 'DJ A is paid for both of its slots');
     assert.equal(felice.repo.getWeek(w.id).items.find((i) => i.name === 'DJ A')!.notes, 'rate went up');
 
     // Importing the same file again changes nothing.

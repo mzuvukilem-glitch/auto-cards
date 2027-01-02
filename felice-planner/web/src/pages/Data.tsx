@@ -3,9 +3,10 @@ import type { GroupBy, ImportResult } from '../../../shared/types.ts';
 import { ActualsImport } from '../ActualImport.tsx';
 import { Card, ErrorBanner, PeriodPicker, TemplateLink, Toggle } from '../components.tsx';
 import { errorMessage, lastMonths, money } from '../lib.ts';
-import { OrgBadge, useOrg } from '../org.tsx';
+import { OrgBadge, useCanEdit, useOrg } from '../org.tsx';
 
 export function DataPage() {
+  const canEdit = useCanEdit();
   return (
     <>
       <header className="page-header">
@@ -13,7 +14,8 @@ export function DataPage() {
           Import &amp; export <OrgBadge />
         </h1>
       </header>
-      <ImportCard />
+      {canEdit && <ImportCard />}
+      {/* Someone with view-only access can still see the imported actual weeks, but cannot import or remove them. */}
       <ActualsImport />
       <ExportCard />
     </>

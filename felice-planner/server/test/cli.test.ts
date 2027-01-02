@@ -12,6 +12,7 @@ import { loadServerConfig } from '../src/config.ts';
 import { openDb } from '../src/db.ts';
 import { TEMPLATES } from '../src/templates.ts';
 import { PASSWORD, SECRET, workbook } from './support.ts';
+import { createUserStore, hashPassword, verifyPassword } from '../src/users.ts';
 
 const SERVER = resolve(import.meta.dirname, '..');
 const work = mkdtempSync(join(tmpdir(), 'fp-cli-'));
@@ -43,7 +44,7 @@ function newDb(name: string): string {
 }
 
 describe('npm run setup', () => {
-  test('creates a settings file the server accepts, prints the password once, and keeps it private', () => {
+  test('creates a settings file the server accepts, has no shared password, and keeps it private', () => {
     const target = file('settings.env');
     const r = run('src/setup.ts', [target]);
     assert.equal(r.code, 0, r.err);
@@ -51,15 +52,16 @@ describe('npm run setup', () => {
     const text = readFileSync(target, 'utf8');
     assert.ok(text.startsWith('# SoireeHQ settings'), 'starts with a comment (no byte-order-mark trouble)');
     const values = Object.fromEntries(text.split('\n').filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
-    assert.ok(r.out.includes(`Sign-in password: ${values.APP_PASSWORD}`));
+    assert.equal(values.APP_PASSWORD, undefined, 'people sign in with their own accounts');
+    assert.match(r.out, /npm run user:create/);
     assert.deepEqual([values.PORT, values.HOST, values.DB_PATH, values.COOKIE_SECURE], ['4000', '127.0.0.1', './data/planner.db', 'false']);
     if (process.platform !== 'win32') assert.equal(statSync(target).mode & 0o777, 0o600);
 
-    // The generated password and secret are strong enough for the server to start with.
+    // The generated secret is strong enough for the server to start with.
     const saved = { ...process.env };
-    Object.assign(process.env, { APP_PASSWORD: values.APP_PASSWORD, SESSION_SECRET: values.SESSION_SECRET });
+    Object.assign(process.env, { SESSION_SECRET: values.SESSION_SECRET });
     try {
-      assert.equal(loadServerConfig().password, values.APP_PASSWORD);
+      assert.equal(loadServerConfig().sessionSecret, values.SESSION_SECRET);
     } finally {
       process.env = saved;
     }
@@ -107,6 +109,8 @@ describe('npm run backup', () => {
     assert.match(r.out, /Backup written to/);
     const copy = new DatabaseSync(target, { readOnly: true });
     assert.deepEqual(copy.prepare('SELECT name, cost_cents FROM rider_prices').all().map((x) => ({ ...x })), [{ name: 'Hubbly', cost_cents: 2500 }]);
+    const tables = copy.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name);
+    assert.ok(!tables.includes('users') && !tables.includes('user_orgs'), 'a backup file holds no accounts or password hashes');
     copy.close();
   });
 
@@ -198,7 +202,7 @@ describe('starting the server (npm start)', () => {
         s.close(() => ok(port));
       });
     });
-  const settings = (port: number, db: string) => ({ PORT: String(port), HOST: '127.0.0.1', APP_PASSWORD: PASSWORD, SESSION_SECRET: SECRET, DB_PATH: db, COOKIE_SECURE: 'false' });
+  const settings = (port: number, db: string) => ({ PORT: String(port), HOST: '127.0.0.1', SESSION_SECRET: SECRET, DB_PATH: db, COOKIE_SECURE: 'false' });
 
   function boot(env: Record<string, string>): { child: ChildProcess; ready: Promise<void>; exited: Promise<number | null>; output: () => string } {
     const child = spawn(process.execPath, ['src/index.ts'], { cwd: SERVER, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -220,18 +224,21 @@ describe('starting the server (npm start)', () => {
       const port = await freePort();
       const db = file(`start-${signal}.db`);
       made.push(`${db}-wal`, `${db}-shm`);
-      const { child, ready, exited, output } = boot(settings(port, db));
+      const { child, ready, exited, output } = boot({ ...settings(port, db), BOOTSTRAP_SUPERUSER_USERNAME: 'first-owner', BOOTSTRAP_SUPERUSER_PASSWORD: PASSWORD });
       try {
         await ready;
+        assert.match(output(), /Created account first-owner \(superuser\)/);
         assert.match(output(), new RegExp(`listening on http://127.0.0.1:${port}`));
         const me = await (await fetch(`http://127.0.0.1:${port}/api/auth/me`)).json();
         assert.deepEqual(me, { authenticated: false });
         const login = await fetch(`http://127.0.0.1:${port}/api/auth/login`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-requested-with': 'felice' },
-          body: JSON.stringify({ password: PASSWORD }),
+          body: JSON.stringify({ username: 'first-owner', password: PASSWORD }),
         });
         assert.equal(login.status, 200);
+        const user = ((await login.json()) as { user: { username: string; role: string; mustChangePassword: boolean } }).user;
+        assert.deepEqual([user.username, user.role, user.mustChangePassword], ['first-owner', 'superuser', true], 'the first account must choose its own password');
         child.kill(signal);
         assert.equal(await exited, 0, `${signal} should end the server with exit code 0`);
       } finally {
@@ -240,11 +247,89 @@ describe('starting the server (npm start)', () => {
     }
   });
 
+  test('with no accounts at all it still starts, and says how to make the first one', async () => {
+    const port = await freePort();
+    const db = file('no-accounts.db');
+    made.push(`${db}-wal`, `${db}-shm`);
+    const { child, ready, exited, output } = boot(settings(port, db));
+    try {
+      await ready;
+      assert.match(output(), /There are no accounts/);
+      assert.match(output(), /npm run user:create/);
+      child.kill('SIGTERM');
+      await exited;
+    } finally {
+      child.kill('SIGKILL');
+    }
+  });
+  test('does not start when the first account\'s password is too weak, and says which setting', () => {
+    const db = file('weak-first.db');
+    made.push(`${db}-wal`, `${db}-shm`);
+    const r = run('src/index.ts', [], { ...settings(4000, db), BOOTSTRAP_ADMIN_USERNAME: 'keeper', BOOTSTRAP_ADMIN_PASSWORD: 'short' });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /Could not create the first accounts: BOOTSTRAP_ADMIN_PASSWORD: The password must be at least 12/);
+  });
   test('refuses to start with weak settings, and explains why', () => {
-    const r = run('src/index.ts', [], { APP_PASSWORD: 'short', SESSION_SECRET: 'short', PORT: '4000', DB_PATH: ':memory:' });
+    const r = run('src/index.ts', [], { SESSION_SECRET: 'short', PORT: '4000', DB_PATH: ':memory:' });
     assert.equal(r.code, 1);
     assert.match(r.err, /Invalid configuration/);
-    assert.match(r.err, /APP_PASSWORD must be set and at least 12 characters/);
     assert.match(r.err, /SESSION_SECRET must be set/);
+  });
+});
+
+describe('npm run user:create and user:reset', () => {
+  const users = (path: string) => {
+    const db = new DatabaseSync(path);
+    return { db, store: createUserStore(db) };
+  };
+  test('creates an account with a temporary password that must be replaced, and refuses a name that is taken', async () => {
+    const path = newDb('people.db');
+    const r = run('src/user.ts', ['create', 'sam.jones', 'admin', 'Sam', 'Jones'], { DB_PATH: path });
+    assert.equal(r.code, 0, r.err);
+    const temporary = /Temporary password: (\S+)/.exec(r.out)![1]!;
+    const { db, store } = users(path);
+    try {
+      const sam = store.findByUsername('sam.jones')!;
+      assert.deepEqual([sam.role, sam.displayName, sam.mustChangePassword, sam.active], ['admin', 'Sam Jones', true, true]);
+      assert.equal(await verifyPassword(temporary, sam.passwordHash), true);
+      assert.ok(!sam.passwordHash.includes(temporary));
+    } finally {
+      db.close();
+    }
+    const again = run('src/user.ts', ['create', 'SAM.JONES', 'user'], { DB_PATH: path });
+    assert.equal(again.code, 1);
+    assert.match(again.err, /already taken/);
+  });
+  test('reset gives a known account a new temporary password and ends its sessions', async () => {
+    const path = newDb('people2.db');
+    const { db, store } = users(path);
+    const made = store.create({ username: 'lee', displayName: 'Lee', role: 'user', passwordHash: await hashPassword(PASSWORD), mustChangePassword: false, assignments: [] });
+    db.close();
+    const r = run('src/user.ts', ['reset', 'lee'], { DB_PATH: path });
+    assert.equal(r.code, 0, r.err);
+    const temporary = /password for lee: (\S+)/.exec(r.out)![1]!;
+    const after = users(path);
+    try {
+      const lee = after.store.find(made.id)!;
+      assert.equal(lee.mustChangePassword, true);
+      assert.equal(lee.sessionVersion, made.sessionVersion + 1);
+      assert.equal(await verifyPassword(temporary, lee.passwordHash), true);
+      assert.equal(await verifyPassword(PASSWORD, lee.passwordHash), false);
+    } finally {
+      after.db.close();
+    }
+  });
+  test('says what is wrong: an unknown account, a bad role, a bad username, missing words', () => {
+    const path = newDb('people3.db');
+    const env = { DB_PATH: path };
+    assert.match(run('src/user.ts', ['reset', 'nobody'], env).err, /There is no user "nobody"/);
+    for (const args of [[], ['create'], ['create', 'someone'], ['create', 'someone', 'boss'], ['reset'], ['delete', 'x']]) {
+      const r = run('src/user.ts', args, env);
+      assert.equal(r.code, 1, args.join(' '));
+      assert.match(r.err, /Usage: user\.ts create/);
+    }
+    const bad = run('src/user.ts', ['create', 'a b', 'user'], env);
+    assert.equal(bad.code, 1);
+    assert.match(bad.err, /The username must be 3 to 60 characters/);
   });
 });

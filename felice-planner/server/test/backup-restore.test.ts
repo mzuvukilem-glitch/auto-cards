@@ -5,18 +5,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { start, type Reply, type Running } from './support.ts';
+import { start, type Client, type Reply, type Running } from './support.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'fp-backup-test-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 let app: Running;
+let admin: Client;
 let safetyDir: string;
 let n = 0;
 before(async () => {
   safetyDir = join(dir, 'safety');
   app = await start({ backupDir: safetyDir });
   await app.login();
+  admin = await app.admin();
 });
 after(() => app.close());
 
@@ -24,9 +26,9 @@ const error = (r: Reply, status: number, pattern: RegExp) => {
   assert.equal(r.status, status, JSON.stringify(r.body));
   assert.match(r.body.error, pattern);
 };
-const restore = (data: Buffer | string, dryRun = false) => app.upload(`/backup/restore${dryRun ? '?dryRun=1' : ''}`, data);
+const restore = (data: Buffer | string, dryRun = false) => admin.upload(`/backup/restore${dryRun ? '?dryRun=1' : ''}`, data);
 const download = async () => {
-  const r = await app.call('GET', '/backup');
+  const r = await admin.call('GET', '/backup');
   assert.equal(r.status, 200);
   return r;
 };
@@ -188,7 +190,7 @@ describe('restoring a backup', () => {
 
 describe('what a restore refuses', () => {
   test('a request without a file, or without a session or the request header', async () => {
-    error(await app.upload('/backup/restore', Buffer.alloc(0)), 400, /Upload a backup/);
+    error(await admin.upload('/backup/restore', Buffer.alloc(0)), 400, /Upload a backup/);
     assert.equal((await app.bare('POST', '/api/backup/restore', { body: Buffer.from('x') })).status, 403, 'a cross-site request has no request header');
   });
 
@@ -249,8 +251,16 @@ describe('what a restore refuses', () => {
   test('and leaves the current data untouched, with no leftover files', async () => {
     await seed();
     const before = lines();
-    error(await restore(Buffer.from('nope'.repeat(50))), 400, /not a planner backup/);
-    assert.equal(lines(), before);
-    assert.equal(readdirSync(tmpdir()).filter((f) => f.startsWith('fp-restore-')).length, 0);
+    // The temporary files go in a folder only this test uses, so other test files running at the same time cannot add to it.
+    const own = mkdtempSync(join(dir, 'tmp-'));
+    const saved = process.env.TMPDIR;
+    process.env.TMPDIR = own;
+    try {
+      error(await restore(Buffer.from('nope'.repeat(50))), 400, /not a planner backup/);
+      assert.equal(lines(), before);
+      assert.deepEqual(readdirSync(own), []);
+    } finally {
+      process.env.TMPDIR = saved;
+    }
   });
 });

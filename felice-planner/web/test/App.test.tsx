@@ -4,11 +4,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { App } from '../src/App.tsx';
 import { allocationReport, budgetReport, summaryReport, varianceReport, compareReport, side } from './fixtures.ts';
-import { ORGS, deferred, fail, freezeToday, mockApi, type MockApi } from './helpers.tsx';
+import { ADMIN, NORMAL, ORGS, SUPER, deferred, fail, freezeToday, mockApi, signedInAs, type MockApi } from './helpers.tsx';
 
 /** Every read a page makes when it first opens, answered with "nothing yet". */
 const quiet = {
-  'GET /auth/me': { authenticated: true },
+  'GET /auth/me': signedInAs(SUPER),
   'GET /orgs': ORGS,
   'POST /auth/logout': { ok: true },
   'GET /master/summary': summaryReport(),
@@ -68,11 +68,12 @@ describe('signing in and out', () => {
   });
 
   it('signs in and then shows the app', async () => {
-    const { user, calls } = mount('/', { 'GET /auth/me': { authenticated: false }, 'POST /auth/login': { ok: true } });
-    await user.type(await screen.findByLabelText('Password'), 's3cret');
+    const { user, calls } = mount('/', { 'GET /auth/me': { authenticated: false }, 'POST /auth/login': { ok: true, user: SUPER } });
+    await user.type(await screen.findByLabelText('Username'), 'owner');
+    await user.type(screen.getByLabelText('Password'), 's3cret');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByRole('heading', { name: /Master dashboard/ })).toBeTruthy();
-    expect(calls.find((c) => c.path === '/auth/login')!.body).toEqual({ password: 's3cret' });
+    expect(calls.find((c) => c.path === '/auth/login')!.body).toEqual({ username: 'owner', password: 's3cret' });
   });
 
   it('signs out, telling the server, and returns to the sign-in page', async () => {
@@ -159,13 +160,10 @@ describe('the sidebar', () => {
     expect(within(nav).getByRole('link', { name: 'Dashboard' }).getAttribute('aria-current')).toBeNull();
   });
 
-  it('offers Backup & restore on every page, and opens it', async () => {
-    const { user } = mount('/o/felice/reports');
-    const safety = await screen.findByRole('navigation', { name: 'Data safety' });
-    expect(within(safety).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([['Backup & restore', '/backup']]);
-    await user.click(within(safety).getByRole('link', { name: 'Backup & restore' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Backup & restore' })).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: 'Master pages' })).toBeTruthy();
+  it('does not offer Backup & restore to a super user: it belongs to the administrator', async () => {
+    mount('/o/felice/reports');
+    await screen.findByRole('navigation', { name: 'Felice pages' });
+    expect(screen.queryByRole('link', { name: 'Backup & restore' })).toBeNull();
   });
   it('moves between master and organisation pages', async () => {
     const { user } = mount('/master');

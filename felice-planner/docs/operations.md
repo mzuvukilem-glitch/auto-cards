@@ -34,12 +34,25 @@ No database server, no Docker and no build step on the server are needed.
 ```bash
 cd felice-planner
 npm install          # installs the server, web and shared packages
-npm run setup        # creates server/.env with a random password and session secret
+npm run setup        # creates server/.env with a random session secret
+npm run user:create -- owner superuser   # then the first accounts, see 4.1
 ```
 
-`npm run setup` prints the sign-in password once and writes it, together with a random `SESSION_SECRET`, to `server/.env` (permissions `0600`). It will not overwrite an existing `.env`.
+`npm run setup` writes a random `SESSION_SECRET` to `server/.env` (permissions `0600`). It will not overwrite an existing `.env`. Nobody can sign in until the first accounts exist: see the next section.
 
-The database file `server/data/planner.db` is created automatically the first time the server starts, with the two organisations (Felice and Alur) already in it.
+The database file `server/data/planner.db` is created automatically the first time the server starts, with the two organisations (Felice and Alur) already in it. They are put in only once, so one an administrator deletes does not come back when the server restarts.
+
+### 2.1 The first accounts
+
+Create them with the command line (each prints a temporary password once; the person must choose their own at first sign-in):
+
+```bash
+npm run user:create -- owner superuser "The Owner"     # sees and changes everything
+npm run user:create -- keeper admin "The Keeper"       # users, organisations, backups
+npm run user:reset  -- owner                           # a new temporary password, for someone locked out
+```
+
+On a host where you cannot run commands (Railway), set `BOOTSTRAP_SUPERUSER_USERNAME` and `BOOTSTRAP_SUPERUSER_PASSWORD` (and the `BOOTSTRAP_ADMIN_*` pair) for the first start instead. They are ignored once any user exists. From then on, the admin adds everyone else in the app.
 
 ## 3. Running the app
 
@@ -72,7 +85,8 @@ Settings live in `server/.env`. `server/.env.example` shows the format.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `APP_PASSWORD` | none (required) | The sign-in password. At least 12 characters. |
+| `BOOTSTRAP_SUPERUSER_USERNAME`, `BOOTSTRAP_SUPERUSER_PASSWORD`, `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD` | none | Optional. Used **only when there are no users yet**: the server creates these accounts at start-up. The passwords are temporary (12 characters or more): each person must choose their own at first sign-in. Remove them from the settings afterwards. |
+| `PASSWORD_HASH_COST` | `15` | Work factor of the password hash (log2 of scrypt's N). Leave it; only the tests lower it. |
 | `SESSION_SECRET` | none (required) | Signs the session cookie. At least 32 random characters. |
 | `PORT` | `4000` | Port the API listens on. |
 | `HOST` | `127.0.0.1` | Address to listen on. Leave as is to keep the app reachable from this machine only. |
@@ -81,13 +95,12 @@ Settings live in `server/.env`. `server/.env.example` shows the format.
 | `BACKUP_DIR` | `./backups` | Where `npm run backup` writes, and where the data is saved before a restore. Resolved like `DB_PATH`. On a host with a volume, put it on the volume so the files survive a redeploy. |
 | `TRUST_PROXY` | `0` | How many reverse proxies are in front of the app (`0` to `10`). With `1`, the sign-in limit uses the visitor's address from `X-Forwarded-For`. Leave at `0` when nothing sits in front: any other value lets a visitor choose their own address. |
 
-The server refuses to start, and says why, when the password or secret is missing or too short, or when `PORT` or `TRUST_PROXY` is not a valid number.
+The server refuses to start, and says why, when the secret is missing or too short, when a `BOOTSTRAP_*` password is weak, or when `PORT` or `TRUST_PROXY` is not a valid number. It starts (with a warning) when there are no users, but nobody can sign in until one is made.
 
 **Health check.** `GET /api/health` answers `{"ok":true}` (or `503` with `{"ok":false}` if the database does not respond) without signing in. It returns nothing else. Hosts and uptime monitors use it. To run on the internet, see the [Railway guide](railway.md).
 
-> **A setting that already exists in your terminal or system environment wins over `server/.env`.** If you change `APP_PASSWORD` (or any other setting) in the file and nothing changes, check that the same name is not already set elsewhere.
+> **A setting that already exists in your terminal or system environment wins over `server/.env`.** If you change a setting in the file and nothing changes, check that the same name is not already set elsewhere.
 
-* **Change the password:** edit `APP_PASSWORD`, then restart. Existing sessions stay valid until they expire.
 * **Sign everyone out:** change `SESSION_SECRET` and restart.
 
 Never commit `server/.env` (it is already in `.gitignore`).
@@ -158,8 +171,8 @@ By default only this machine can reach the app. Before letting other people use 
 1. **Put HTTPS in front of it.** Run a reverse proxy (nginx, Caddy, IIS and so on) that terminates HTTPS and forwards to `127.0.0.1:4000`.
 2. Set `COOKIE_SECURE=true` in `server/.env`.
 3. Only change `HOST` if the proxy is on another machine, and then restrict access with a firewall. Do **not** expose port 4000 directly to the internet.
-4. Use a strong, unique `APP_PASSWORD`.
-5. Remember that **one password opens both companies**. Anyone who can sign in can read and edit Felice and Alur.
+4. Give each person their own account with only the access they need (a view-only user cannot change anything). Keep the number of **super users** small: they see and change everything.
+5. Accounts and passwords are in the database, so protect `server/data/` as well as `server/.env`.
 
 Two things to know when running behind a proxy:
 
@@ -188,7 +201,7 @@ Export is a normal browser download and import uses the device's file picker. I 
 Edit `shared/categories.ts`: the `CATEGORIES` list (key, label, colour), and the `RECURRING_CATEGORIES` and `RIDER_CATEGORIES` lists if it applies. Run `npm run typecheck`; it points to every place that needs updating. Existing data is not affected, because categories are stored as plain text.
 
 ### Change the browser-tab icon
-Edit `web/public/favicon.svg` and the PNG versions beside it.
+The icon is a gold S with a spark on midnight, the same for every organisation. Edit `web/public/favicon.svg`, then make the PNG versions beside it from it (`favicon-32.png`, `favicon-192.png`, `favicon-512.png`, and `apple-touch-icon.png`, which is a full square because phones round the corners themselves). `web/public/manifest.webmanifest` lets a phone or computer install the app with the same icon. Raise the `?v=` number on the icon links in `web/index.html` after changing it, so browsers fetch the new one instead of showing the cached one.
 
 ## 11. Testing and checks
 
@@ -242,11 +255,11 @@ Before relying on a change, run both commands and `npm run build`.
 
 | Symptom | Likely cause and fix |
 |---|---|
-| `Invalid configuration … APP_PASSWORD must be set` | There is no `server/.env`, or the values are too short. Run `npm run setup`. |
+| `Invalid configuration … SESSION_SECRET must be set` | There is no `server/.env`, or the secret is too short. Run `npm run setup`. |
 | `EADDRINUSE` (address in use) | Something is already using the port. Stop the other copy, or set a different `PORT`. |
 | The page loads but shows the sign-in again and again | The session secret changed, or the clock is wrong. Sign in again. If it repeats, check that `COOKIE_SECURE=true` is only used over HTTPS. |
-| "Too many sign-in attempts" | 5 wrong passwords. Wait 15 minutes, or restart the server (the counter lives in memory). |
-| Forgot the password | Open `server/.env`, read or change `APP_PASSWORD`, and restart. |
+| "Too many sign-in attempts" | 5 wrong passwords for that username or from that device. Wait 15 minutes, or restart the server (the counter lives in memory). |
+| Someone forgot their password | An admin opens **Users** and chooses **Reset password**. If the only admin is locked out, run `npm run user:reset -- <username>` on the server: it prints a new temporary password. |
 | The screen looks out of date after an update | The browser cached the old files. Hard refresh (Ctrl+Shift+R on Windows and Linux, Cmd+Shift+R on a Mac). On an iPhone or iPad, close the tab and open it again, or clear the site data in Settings, Safari. |
 | "That week already exists" | Each organisation can have a given week only once. Open the existing week instead. |
 | "No importable sheet found" | The file is neither an export from this app nor the original planner layout (WEEK 1, WEEK 2 … column headers). |
@@ -294,7 +307,7 @@ felice-planner/
 │   └── test/               automated tests
 └── web/
     ├── index.html
-    ├── public/             browser-tab icons
+    ├── public/             browser-tab and home-screen icons, manifest
     └── src/
         ├── App.tsx         sign-in gate, menu, routes
         ├── org.tsx         organisation context

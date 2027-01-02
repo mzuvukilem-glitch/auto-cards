@@ -39,6 +39,31 @@ describe('transaction', () => {
 });
 
 describe('opening a database', () => {
+  test('an organisation that was deleted does not come back when the database is opened again, even if none are left', () => {
+    const path = join(dir, 'deleted-orgs.db');
+    const first = openDb(path);
+    first.exec('DELETE FROM organisations WHERE slug = \'alur\'');
+    first.close();
+    const second = openDb(path);
+    assert.deepEqual(listOrganisations(second).map((o) => o.slug), ['felice']);
+    second.exec('DELETE FROM organisations');
+    second.close();
+    const third = openDb(path);
+    assert.deepEqual(listOrganisations(third), []);
+    third.close();
+  });
+  test('a database made before this was recorded is still seeded once, and then marked', () => {
+    const path = join(dir, 'unmarked.db');
+    const first = openDb(path);
+    first.exec('PRAGMA user_version = 0');
+    first.exec('DELETE FROM organisations WHERE slug = \'alur\'');
+    first.close();
+    const second = openDb(path);
+    assert.deepEqual(listOrganisations(second).map((o) => o.slug), ['felice', 'alur']);
+    assert.equal(Number((second.prepare('PRAGMA user_version').get() as { user_version: number }).user_version), 1);
+    second.close();
+  });
+
   test('creates the folder and the file, seeds Felice and Alur once, and can be opened again', () => {
     const path = join(dir, 'nested', 'deeper', 'new.db');
     const first = openDb(path);

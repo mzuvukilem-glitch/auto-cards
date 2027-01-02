@@ -8,6 +8,8 @@
     "dev": "node --watch --env-file-if-exists=.env src/index.ts",
     "start": "node --env-file-if-exists=.env src/index.ts",
     "seed": "node --env-file-if-exists=.env src/seed.ts",
+    "user:create": "node --env-file-if-exists=.env src/user.ts create",
+    "user:reset": "node --env-file-if-exists=.env src/user.ts reset",
     "backup": "node --env-file-if-exists=.env src/backup.ts",
     "test": "node --test \"test/*.test.ts\"",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"src/**/*.ts\" --test-coverage-include=\"../shared/**/*.ts\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 \"test/*.test.ts\"",

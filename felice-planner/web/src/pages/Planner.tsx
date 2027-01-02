@@ -7,13 +7,14 @@ import { AllocationBar } from '../allocation.tsx';
 import { Card, ErrorBanner, Loading } from '../components.tsx';
 import { CategorySection, type LineActions } from '../ItemEditor.tsx';
 import { errorMessage, money, useAsync } from '../lib.ts';
-import { OrgBadge, useOrg } from '../org.tsx';
+import { OrgBadge, useCanEdit, useOrg } from '../org.tsx';
 import { type RiderTools } from '../RiderCalculator.tsx';
 import { HostImport } from '../Hosts.tsx';
 import { HostPaymentSchedulePanel, PaymentSchedulePanel, ResidentDjSection, djActions } from '../ResidentDjs.tsx';
 
 export function PlannerPage() {
   const { api, path } = useOrg();
+  const canEdit = useCanEdit();
   const params = useParams();
   const weekId = params.weekId ? Number(params.weekId) : null;
   const navigate = useNavigate();
@@ -47,14 +48,16 @@ export function PlannerPage() {
             ))}
           </select>
           {weeks.loading && !weeks.data ? <Loading /> : <WeekList weeks={(weeks.data ?? []).filter((w) => w.year === shownYear)} />}
-          <NewWeekForm
-            year={shownYear}
-            existing={weeks.data ?? []}
-            onCreated={(w) => {
-              weeks.reload();
-              navigate(path(`/planner/${w.id}`));
-            }}
-          />
+          {canEdit && (
+            <NewWeekForm
+              year={shownYear}
+              existing={weeks.data ?? []}
+              onCreated={(w) => {
+                weeks.reload();
+                navigate(path(`/planner/${w.id}`));
+              }}
+            />
+          )}
         </aside>
         <div className="week-pane">
           {weekId ? (
@@ -69,7 +72,7 @@ export function PlannerPage() {
             />
           ) : (
             <Card title="Pick a week">
-              <p className="muted">Choose a week on the left, or add a new one.</p>
+              <p className="muted">{canEdit ? 'Choose a week on the left, or add a new one.' : 'Choose a week on the left.'}</p>
             </Card>
           )}
         </div>
@@ -170,6 +173,7 @@ const RIDER_HINT =
 
 function WeekEditor({ weekId, onChanged, onDeleted }: { weekId: number; onChanged: () => void; onDeleted: () => void }) {
   const { api } = useOrg();
+  const canEdit = useCanEdit();
   const { data: week, error, loading, setData, reload } = useAsync(() => api.week(weekId), [weekId]);
   const [actionError, setActionError] = useState<string | null>(null);
   // The rider price list, for the rider calculator on headline acts and hosts.
@@ -247,9 +251,11 @@ function WeekEditor({ weekId, onChanged, onDeleted }: { weekId: number; onChange
           <span className="muted">Week total</span>
           <strong>{money(total)}</strong>
         </div>
-        <button type="button" className="danger" onClick={removeWeek}>
-          Delete week
-        </button>
+        {canEdit && (
+          <button type="button" className="danger" onClick={removeWeek}>
+            Delete week
+          </button>
+        )}
       </div>
       <ErrorBanner message={actionError} />
       <WeekNotes week={week} />
@@ -283,13 +289,15 @@ function WeekEditor({ weekId, onChanged, onDeleted }: { weekId: number; onChange
             />
             {c.key === 'hosts' && (
               <>
-                <HostImport
-                  importList={(file, dryRun) => api.importHosts(week.id, file, dryRun)}
-                  onImported={() => {
-                    reload();
-                    onChanged();
-                  }}
-                />
+                {canEdit && (
+                  <HostImport
+                    importList={(file, dryRun) => api.importHosts(week.id, file, dryRun)}
+                    onImported={() => {
+                      reload();
+                      onChanged();
+                    }}
+                  />
+                )}
                 <HostPaymentSchedulePanel api={api} weekId={week.id} month={week} signature={hostSignature} />
               </>
             )}
@@ -302,6 +310,7 @@ function WeekEditor({ weekId, onChanged, onDeleted }: { weekId: number; onChange
 
 function WeekNotes({ week }: { week: WeekDetail }) {
   const { api } = useOrg();
+  const canEdit = useCanEdit();
   const [notes, setNotes] = useState(week.notes);
   const [status, setStatus] = useState<string | null>(null);
   useEffect(() => setNotes(week.notes), [week.notes]);
@@ -319,7 +328,7 @@ function WeekNotes({ week }: { week: WeekDetail }) {
   return (
     <div className="card notes">
       <label htmlFor="week-notes">Week notes</label>
-      <textarea id="week-notes" rows={2} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={save} />
+      <textarea id="week-notes" rows={2} maxLength={1000} readOnly={!canEdit} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={save} />
       <span className="muted small" role="status">
         {status}
       </span>

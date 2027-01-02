@@ -44,13 +44,14 @@ Do this on a **staging** environment first, with fake data.
    | `BACKUP_DIR` | `/data/backups` |
    | `COOKIE_SECURE` | `true` |
    | `TRUST_PROXY` | `1` |
-   | `APP_PASSWORD` | 20 or more random characters |
+   | `BOOTSTRAP_SUPERUSER_USERNAME`, `BOOTSTRAP_SUPERUSER_PASSWORD` | The first super user and a temporary password (20 or more random characters). Used only while there are no users. |
+   | `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD` | The first admin, the same way. |
    | `SESSION_SECRET` | 64 random characters |
 
    Do not set `PORT`: Railway supplies it and the app reads it.
 
    ```sh
-   openssl rand -base64 24   # APP_PASSWORD
+   openssl rand -base64 24   # each BOOTSTRAP_*_PASSWORD
    openssl rand -hex 32      # SESSION_SECRET
    ```
 5. **Deploy settings:** health check path `/api/health`; restart policy "on failure"; **one replica** (a volume cannot be shared and SQLite allows one writer).
@@ -84,7 +85,8 @@ The container runs as root. Railway mounts volumes as root, so a non-root user c
 | **Download a backup and store it outside Railway.** The volume is one disk. | Weekly |
 | Restore a backup into staging to prove it works | Monthly |
 | Merge Dependabot pull requests after CI passes | As they arrive |
-| Change `APP_PASSWORD` and `SESSION_SECRET` (this signs everyone out) | Every few months, and when someone who knew them leaves |
+| Change `SESSION_SECRET` (this signs everyone out) | Every few months, and when someone who knew it leaves |
+| Review the list of users: disable or delete people who have left, check who is a super user or admin | Monthly |
 | Look at Railway logs and usage | Monthly |
 
 ## If something goes wrong
@@ -99,8 +101,10 @@ The container runs as root. Railway mounts volumes as root, so a non-root user c
 
 ## Know these limits
 
-* **One shared password** protects the data on the public internet. Use a long random one, share it with few people and rotate it. Per-person accounts are not built.
-* **The global brake can be used against you.** Someone who sends 50 wrong passwords blocks every sign-in, including yours, for 5 minutes, and can repeat it. It protects the password at the cost of availability.
+* **Accounts protect the data on the public internet.** Passwords need 12 characters or more, are stored as salted scrypt hashes and are never in a backup file. There is no email, no forgotten-password link and no two-step sign-in: an admin resets passwords, and anyone who learns a password can sign in as that person. Keep super users and admins few.
+* **The global brake can be used against you.** Someone who sends 50 wrong passwords blocks every sign-in, including yours, for 5 minutes, and can repeat it. Five wrong passwords for one username also lock that username for 15 minutes. This protects the passwords at the cost of availability.
+* **Remove the `BOOTSTRAP_*` passwords from the variables once the first people have signed in and chosen their own.** They do nothing once users exist, but they should not sit there.
+* **Backups hold no accounts.** If the volume is lost, restore the data from a backup, then create the first accounts again (`BOOTSTRAP_*`) and have the admin re-add everyone and their access.
 * **`TRUST_PROXY` must match reality.** Set to `1` with no proxy in front, a visitor can pick their own address and avoid the per-address limit. Set to `0` behind Railway, everyone looks like one address.
 * **A redeploy restarts the only instance**, so the app is unavailable for a short time. Deploy outside working hours.
 * The image was built and run locally on Node 24 with a volume. A real Railway deployment has not been done yet.

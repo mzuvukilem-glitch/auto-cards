@@ -4,7 +4,7 @@ import { MAX_BUDGET_PERCENT, MIN_BUDGET_PERCENT, combine, parsePercent, withPerc
 import { BudgetBreakdown, BudgetKpis, adjustmentLabel } from '../budget.tsx';
 import { Card, ErrorBanner, Loading, PeriodPicker } from '../components.tsx';
 import { errorMessage, lastMonths, money, useAsync } from '../lib.ts';
-import { OrgBadge, useOrg } from '../org.tsx';
+import { OrgBadge, useCanEdit, useOrg } from '../org.tsx';
 
 const STEPS = [-10, -5, 5, 10];
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -12,6 +12,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 /** The budget model of one organisation: its average week, and that week moved up or down by a percentage. */
 export function BudgetPage() {
   const { api, path } = useOrg();
+  const canEdit = useCanEdit();
   const [period, setPeriod] = useState(lastMonths(12));
   // What has been typed in the percentage box. Null means the box shows the saved percentage.
   const [typed, setTyped] = useState<string | null>(null);
@@ -90,9 +91,11 @@ export function BudgetPage() {
                   </button>
                 ))}
               </div>
-              <button type="button" className="primary" disabled={busy || toSave === null} onClick={toSave ? () => void save(toSave) : undefined}>
-                Save as the budget
-              </button>
+              {canEdit && (
+                <button type="button" className="primary" disabled={busy || toSave === null} onClick={toSave ? () => void save(toSave) : undefined}>
+                  Save as the budget
+                </button>
+              )}
               <button type="button" disabled={typed === null} onClick={() => setTyped(null)}>
                 Reset to saved
               </button>

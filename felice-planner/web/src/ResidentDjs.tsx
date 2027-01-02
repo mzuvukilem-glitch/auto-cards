@@ -5,6 +5,7 @@ import type { ItemInput, OrgApi } from './api.ts';
 import { Card, ErrorBanner, Loading, TemplateLink } from './components.tsx';
 import { CategorySection, type LineActions } from './ItemEditor.tsx';
 import { errorMessage, money, useAsync } from './lib.ts';
+import { useCanEdit } from './org.tsx';
 
 const RESIDENT_COLOR = '#b7791f';
 
@@ -40,6 +41,7 @@ export function ResidentDjSection<T extends LineItem>({
   allocation?: ReactNode;
 }) {
   // In the order they were added or imported, so a list imported from a file reads the way the file does.
+  const canEdit = useCanEdit();
   const djs = useMemo(() => items.filter((i) => i.isDj), [items]);
   const lumps = items.filter((i) => !i.isDj);
 
@@ -57,7 +59,7 @@ export function ResidentDjSection<T extends LineItem>({
         items={djs}
         onItemsChange={(changed) => onItemsChange([...lumps, ...changed])}
       />
-      <DjImport importList={importList} onImported={onImported} />
+      {canEdit && <DjImport importList={importList} onImported={onImported} />}
       {lumps.length > 0 && (
         <LumpSumLines
           lumps={lumps}
@@ -75,6 +77,7 @@ export function ResidentDjSection<T extends LineItem>({
 
 /** The older way of capturing resident DJs: one lump-sum line. Shown so it can be seen and removed. */
 function LumpSumLines<T extends LineItem>({ lumps, derived, onRemove }: { lumps: T[]; derived: boolean; onRemove: (id: number) => Promise<void> }) {
+  const canEdit = useCanEdit();
   const [error, setError] = useState<string | null>(null);
 
   async function remove(item: T) {
@@ -91,7 +94,7 @@ function LumpSumLines<T extends LineItem>({ lumps, derived, onRemove }: { lumps:
     <Card title="Lump-sum Resident DJs line">
       <p className="muted small" role="status">
         {derived
-          ? 'These lines are no longer counted, because the Resident DJs cost now comes from the individual DJs above. Remove them when you no longer need them.'
+          ? `These lines are no longer counted, because the Resident DJs cost now comes from the individual DJs above.${canEdit ? ' Remove them when you no longer need them.' : ''}`
           : 'These lines are counted as they are. As soon as you add individual DJs above, they stop counting and the cost comes from the DJs instead.'}
       </p>
       <table className="items lump">
@@ -102,9 +105,11 @@ function LumpSumLines<T extends LineItem>({ lumps, derived, onRemove }: { lumps:
               Amount
             </th>
             <th scope="col">Status</th>
-            <th scope="col">
-              <span className="sr-only">Actions</span>
-            </th>
+            {canEdit && (
+              <th scope="col">
+                <span className="sr-only">Actions</span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -113,11 +118,13 @@ function LumpSumLines<T extends LineItem>({ lumps, derived, onRemove }: { lumps:
               <td>{l.name}</td>
               <td className="num">{money(l.amount)}</td>
               <td>{derived ? 'Not counted' : 'Counted'}</td>
-              <td>
-                <button type="button" className="icon-button" aria-label={`Remove ${l.name}`} onClick={() => void remove(l)}>
-                  ✕
-                </button>
-              </td>
+              {canEdit && (
+                <td>
+                  <button type="button" className="icon-button" aria-label={`Remove ${l.name}`} onClick={() => void remove(l)}>
+                    ✕
+                  </button>
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -173,7 +180,7 @@ function DjImport({ importList, onImported }: { importList: (file: File, dryRun:
     <Card title="Import resident DJs from a file">
       <p className="muted">
         Upload an Excel (.xlsx) or CSV file with a <strong>Name</strong> column and a <strong>Rate</strong> column (the rate for one slot). <strong>Notes</strong> and <strong>Slots</strong> (the
-        nights the DJ plays, 1 to 14) columns are optional. DJs already listed get the new rate, and new slots when the file has them; new DJs are added; nobody is removed. The DJs are listed in the order of the file. When you
+        nights the DJ plays, 1 to 14) columns are optional. A DJ listed on more than one row has that many slots. DJs already listed get the new rate, and new slots when the file has them; new DJs are added; nobody is removed. The DJs are listed in the order of the file. When you
         import into a week, its lump-sum Resident DJs line (such as the recurring Resident DJs cost) is taken out of that week, so only the DJs make up
         the cost.
       </p>

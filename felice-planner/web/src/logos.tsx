@@ -13,9 +13,10 @@ const LOGOS: Record<string, { full: string; mark: string }> = {
 const TILE_RATIO = 2.4;
 
 /**
- * An organisation's logo. Both logos are white artwork on a transparent background, so by default they
+ * An organisation's logo. The bundled logos are white artwork on a transparent background, so by default they
  * sit on a black tile to stay readable on light pages. Pass `transparent` where the surface behind is
- * already dark (the sidebar). Organisations without a logo show their name instead.
+ * already dark (the sidebar). A logo uploaded by an administrator is any PNG, JPEG or WebP, so it sits on a
+ * white tile on every surface. Organisations without a logo show their name instead.
  *
  * Use `decorative` where the organisation's name is already written next to the logo.
  */
@@ -26,6 +27,8 @@ export function OrgLogo({
   height = 40,
   decorative = false,
   transparent = false,
+  hasLogo = false,
+  logoVersion = 0,
 }: {
   slug: string;
   name: string;
@@ -33,19 +36,25 @@ export function OrgLogo({
   height?: number;
   decorative?: boolean;
   transparent?: boolean;
+  /** An administrator has uploaded a logo for this organisation. It is used instead of a bundled one. */
+  hasLogo?: boolean;
+  /** Changes whenever the uploaded logo does, so browsers fetch the new picture. */
+  logoVersion?: number;
 }) {
   const logo = LOGOS[slug];
-  if (!logo) return <span className="logo-fallback">{name}</span>;
+  if (!logo && !hasLogo) return <span className="logo-fallback">{name}</span>;
   const a11y = decorative ? { 'aria-hidden': true } : { role: 'img', 'aria-label': `${name} logo` };
+  if (hasLogo) {
+    return (
+      <span className="logo-tile light" style={{ height, width: Math.round(height * TILE_RATIO) }} {...a11y}>
+        <img src={`/api/orgs/${encodeURIComponent(slug)}/logo?v=${logoVersion}`} alt="" />
+      </span>
+    );
+  }
   return (
     <span className={transparent ? 'logo-tile transparent' : 'logo-tile'} style={{ height, width: Math.round(height * TILE_RATIO) }} {...a11y}>
-      <img src={logo[variant]} alt="" />
+      <img src={logo![variant]} alt="" />
     </span>
   );
 }
 
-/** Logos for the sign-in page, which loads before the organisation list is available. */
-export const SIGN_IN_ORGS = [
-  { slug: 'alur', name: 'Alur' },
-  { slug: 'felice', name: 'Felice' },
-];

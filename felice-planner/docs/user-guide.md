@@ -18,20 +18,38 @@ How to use **SoireeHQ** to plan weekly costs, keep recurring costs up to date, a
 10. [Master view (both companies)](#10-master-view-both-companies)
 11. [Common tasks](#11-common-tasks)
 12. [Good to know](#12-good-to-know)
+13. [Administration: users and organisations](#13-administration-users-and-organisations)
 
 ---
 
 ## 1. Signing in
 
-Open the app (for local use: <http://localhost:5173/> while it is running with `npm run dev`). Enter the password and press **Sign in**. The password is the `APP_PASSWORD` value in `server/.env`.
+Open the app (for local use: <http://localhost:5173/> while it is running with `npm run dev`). Enter your **username** and **password** and press **Sign in**.
 
+* The first time, you use the **temporary password** an administrator gave you. You are then asked to **choose your own**: type the temporary one as the current password, then a new one (12 characters or more, not containing your username) twice. Nothing else opens until you have done this.
 * You stay signed in for 12 hours, then you are asked to sign in again.
-* After 5 wrong attempts you must wait 15 minutes.
-* **Sign out** is at the bottom of the left menu.
+* After 5 wrong attempts for a username, or from one device, you must wait 15 minutes.
+* If the page says the account is **disabled**, an administrator has switched it off. Ask them.
+* **Sign out** is at the bottom of the left menu, under your name. **Your account** there shows who you are and lets you **change your password** (type the current one first). Changing it signs you out everywhere else.
+* **Forgot your password?** There is no email. Ask an administrator to **reset** it: they give you a new temporary password and you choose your own at next sign-in.
+
+### Who can do what
+
+| | Super user | Admin | Normal user |
+|---|---|---|---|
+| Sees the organisations' figures | Every organisation | No | Only the organisations they were given |
+| Changes planners, recurring costs, prices, imports | Everywhere | No | Where they have **full** access; nowhere they have **view only** |
+| Master dashboard and combined pages | Yes | No | No |
+| Users: add, edit, assign organisations, disable, enable, reset password, delete | No | Yes | No |
+| Add, change and delete organisations (name, logo, colours) | No | Yes | No |
+| Backup and restore | No | Yes | No |
+| Change their own password | Yes | Yes | Yes |
+
+Each person has one role. Where you have **view-only** access, a note at the top of the page says so, and the boxes that change things are not offered: you can read everything and download exports.
 
 ## 2. Finding your way around
 
-The left menu has two parts.
+The left menu has two parts. What you see depends on your role (see [Who can do what](#who-can-do-what)): a super user sees everything below, a normal user sees only the organisations they were given (and no *All organisations*), and an admin sees only **Users**, **Organisations** and **Backup & restore** (section 13).
 
 **Choose where you are working** (top of the menu):
 
@@ -102,8 +120,8 @@ Each week lists its resident DJs one by one, each with a **Rate**. **The Residen
 **Slots.** A **slot** is one night a DJ plays. Each DJ line has a **Slots** number from 1 to 14, which starts at 1 (so every DJ you already had counts as one slot until you change it). **A DJ is paid the rate times the slots**: R 1 500 a slot for 2 slots is R 3 000. That amount is what goes into the week's Resident DJs cost, the dashboards, the reports and the payment schedule, so they always agree. Payments made before slots existed are unchanged (they have one slot). The dashboards add the slots up for any period (see [Dashboard](#5-dashboard)). Recurring DJs have slots too, and every new week starts with them. In a file import, an optional **Slots** (or **Nights**) column sets them; leave a cell empty to keep the DJ's slots as they are.
 
 **Import many DJs at once.** Under the DJs, use **Import resident DJs from a file**, which also offers a template with examples (**Excel** or **CSV**) to start from:
-1. Prepare an Excel (.xlsx) or CSV file. The top row needs a **Name** column and a **Rate** column (**Fee** or **Amount** also work). **Notes** is optional. Rates can be written `1500`, `R1 500,50` or `1,500.50`.
-2. Choose the file and press **Preview**. You see every DJ with what will happen: **Added**, **Updated** (with the rate they have now) or **No change**. Rows that cannot be read, and names that appear twice in the file, are listed under *things to check* and are skipped.
+1. Prepare an Excel (.xlsx) or CSV file. The top row needs a **Name** column and a **Rate** column (**Fee** or **Amount** also work). **Notes** and **Slots** are optional. The **Rate** is the rate for one slot. Rates can be written `1500`, `R1 500,50` or `1,500.50`. **A DJ who plays more than one night is listed once for each night**: a DJ on three rows has three slots, and is paid the rate three times. (Or list the DJ once and put the number in **Slots**.)
+2. Choose the file and press **Preview**. You see every DJ with their slots, what they are paid and what will happen: **Added**, **Updated** (with the rate and slots they have now) or **No change**. Rows that cannot be read are listed under *things to check* and are skipped. If a DJ's rows have different rates, they are counted as that many slots at the average rate, so the total is the same as in the file, and this is listed under *things to check* too. A DJ cannot have more than 14 slots.
 3. Press **Import**. New DJs are added and DJs already in the week get the new rate. **Nobody is removed.**
 
 **If the week already has a lump-sum "Resident DJs" amount.** Older weeks have one line for all the DJs together. As soon as you add individual DJs, that line **stops counting**, so the cost is never counted twice. It stays in a box called *Lump-sum Resident DJs line*, struck through and marked *Not counted*, so you can see it. Remove it when you no longer need it. If you remove all the individual DJs, the lump sum counts again.
@@ -330,12 +348,15 @@ Choose **All organisations**. The master view is for reading and reporting only;
 * **Month vs month (combined):** both companies added together for one month against another.
 
 ### Backup and restore
-Choose **Backup & restore** at the bottom of the sidebar (it is on every page). It covers **both companies**.
+Backup and restore belong to the **admin** (choose **Backup & restore** in the menu). It covers **every company**.
 
 * **Download backup** saves everything in one file: weeks and cost lines, riders and rider prices, recurring costs and imported actuals. Do this before importing a spreadsheet or deleting weeks, and at the end of each week. Keep the file somewhere other than this computer too.
 * **Restore from a backup**: choose a backup file. It is checked and shown next to what is there now (weeks, cost lines, recurring costs, rider prices, actual weeks and the latest week for each company). Nothing changes until you press **Restore this backup** and confirm.
 * Restoring **replaces everything** for both companies with what is in the file. What was there is **saved first** as a file in the planner's `server/backups` folder, named `before-restore-…`, and the page tells you its name. To undo a restore, restore that file.
 * A file that is not a planner backup, or is damaged, is refused and nothing changes.
+* **Accounts are not in a backup** (so a backup file never holds passwords), and a restore never changes who can sign in.
+* A company added **after** the backup was made is not in the file. The check lists it as *Not in this backup* and restoring **empties** it; the company itself stays.
+* A company **deleted** after the backup was made is brought back by the restore, with its data, logo and colours. The check lists it as *Not here now*. This is how a deleted company is undone. People's access to it is not in a backup, so give it again under Users.
 
 ## 11. Common tasks
 
@@ -371,6 +392,35 @@ Choose **Backup & restore** at the bottom of the sidebar (it is on every page). 
 * **Totals are always calculated.** You never type a total.
 * **Amounts are in rand.** Use a full stop for cents (for example `1500.50`).
 * **Both companies use the same cost categories.**
-* **One shared password** opens both companies. Anyone who can sign in can see and edit both.
+* **Everyone has their own account.** What a person can open and change is decided by an admin, per organisation.
 * **Every import has a template with examples.** They are linked from the import cards (planned weeks, resident DJs, actual expenditure). The files contain example names, so replace them before importing.
 * **Back up regularly.** See the [operations guide](operations.md#5-backups).
+
+## 13. Administration: users and organisations
+
+Only an **admin** sees these pages. An admin looks after the app but cannot see any company's figures.
+
+### Users
+
+**Users** lists everyone with their role, what they can open, whether they are active and when they last signed in.
+
+* **Add user.** Give a username (3 to 60 letters, numbers and `. _ @ -`; people type it to sign in), a name, and a role. For a **normal user**, tick the organisations they may open and choose **View only** or **Full access** for each. Leave the password empty and a strong temporary one is made. It is shown **once**, with the username, for you to pass on. The person must choose their own password when they first sign in.
+* **Edit.** Change the name, username, role or organisations. Changing the role or the organisations signs the person out so the change applies at once. You cannot change your own role.
+* **Reset password.** Makes a new temporary password (shown once). The old password stops working and the person is signed out. This is also how a forgotten password is handled.
+* **Disable / Enable.** A disabled person is signed out immediately and cannot sign in until enabled. Their assignments are kept.
+* **Delete.** Removes the person for good.
+
+Some things are refused so the app is never left without anyone in charge: you cannot disable, delete or demote **yourself**, and the last active super user and the last active admin cannot be disabled, deleted or given another role.
+
+### Organisations
+
+**Organisations** lists the companies with their logo and colours.
+
+* **Add organisation.** A name and a **brand colour** (buttons, the menu strip and headings inside the company use a shade of it with white text on top, so a very light colour is refused). Optionally tick **Use a different colour for links** and pick one; it must be dark enough to read on white. A small preview shows the result. The company gets its own empty planner straight away, with no restart. Then give people access under **Users**.
+* **Upload logo.** PNG, JPEG or WebP, up to 1 MB (SVG is not accepted). It appears on a white tile beside the company's pages and in the menu. **Change logo** replaces it, **Remove logo** takes it away. The bundled Felice and Alur logos are used until you upload one.
+* **Edit.** Change the name or the colours. The company's address (its short name in links) does not change.
+* **Delete.** Removes a company for good, with all its weeks, costs, riders, rider prices, recurring costs, imported actuals, budget setting and logo, and takes everyone's access to it away (they are signed out, and keep any other organisation they have). Other companies are not touched. To make sure it is meant, you must **type the company's name**. A copy of everything is saved first as `before-delete-<company>-<date and time>.db` in the server's `backups` folder, and the page tells you its name. **To undo**, restore that file under Backup & restore, then give people access again under Users. The last organisation cannot be deleted: the app always has at least one, and Felice and Alur do not come back by themselves after being deleted.
+
+### Backup and restore
+
+See [Backup and restore](#backup-and-restore). It is in the admin's menu.

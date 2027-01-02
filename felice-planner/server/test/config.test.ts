@@ -4,7 +4,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { backupDir, dbPath, loadServerConfig } from '../src/config.ts';
 
-const KEYS = ['DB_PATH', 'APP_PASSWORD', 'SESSION_SECRET', 'PORT', 'HOST', 'COOKIE_SECURE', 'TRUST_PROXY', 'BACKUP_DIR'] as const;
+const KEYS = ['DB_PATH', 'SESSION_SECRET', 'PORT', 'HOST', 'COOKIE_SECURE', 'TRUST_PROXY', 'BACKUP_DIR'] as const;
 let saved: Record<string, string | undefined> = {};
 beforeEach(() => {
   saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -17,7 +17,6 @@ afterEach(() => {
   }
 });
 const good = () => {
-  process.env.APP_PASSWORD = 'a-long-enough-password';
   process.env.SESSION_SECRET = 'x'.repeat(32);
 };
 
@@ -65,7 +64,6 @@ describe('loadServerConfig', () => {
     assert.deepEqual(loadServerConfig(), {
       port: 4000,
       host: '127.0.0.1',
-      password: 'a-long-enough-password',
       sessionSecret: 'x'.repeat(32),
       cookieSecure: false,
       trustProxy: 0,
@@ -82,14 +80,12 @@ describe('loadServerConfig', () => {
     assert.equal(loadServerConfig().cookieSecure, false);
   });
 
-  test('it refuses to start without a strong password and secret, and says which', () => {
-    assert.throws(loadServerConfig, (e: Error) => /APP_PASSWORD must be set and at least 12 characters/.test(e.message) && /SESSION_SECRET must be set and at least 32/.test(e.message));
-    process.env.APP_PASSWORD = '12345678901'; // 11 characters
-    process.env.SESSION_SECRET = 'x'.repeat(32);
-    assert.throws(loadServerConfig, (e: Error) => /APP_PASSWORD/.test(e.message) && !/SESSION_SECRET/.test(e.message));
-    process.env.APP_PASSWORD = '123456789012'; // 12 is enough
+  test('it refuses to start without a strong session secret, and no longer asks for a shared password', () => {
+    assert.throws(loadServerConfig, /SESSION_SECRET must be set and at least 32/);
     process.env.SESSION_SECRET = 'x'.repeat(31);
-    assert.throws(loadServerConfig, (e: Error) => /SESSION_SECRET/.test(e.message) && !/APP_PASSWORD/.test(e.message));
+    assert.throws(loadServerConfig, /SESSION_SECRET/);
+    process.env.SESSION_SECRET = 'x'.repeat(32);
+    assert.doesNotThrow(loadServerConfig);
   });
 
   test('a PORT that is not a whole number from 1 to 65535 is refused', () => {

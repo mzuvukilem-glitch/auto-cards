@@ -392,9 +392,21 @@ function parseFlat(ws: ExcelJS.Worksheet, warn: (m: string) => void, organisatio
       continue;
     }
     const bucket = weekBucket(weeks, year!, month, weekNo!);
-    // A DJ can be in a week once, so a repeated name is skipped rather than failing the whole import.
-    if (isDj && bucket.items.some((i) => i.dj && i.name.toLowerCase() === name.toLowerCase())) {
-      warn(`${ws.name} row ${r} skipped: ${name} is already in ${weekLabel(year!, month, weekNo!, true)}`);
+    // A DJ is in a week once. A DJ listed again in the same week has another slot: the rows are added up.
+    const earlier = isDj ? bucket.items.find((i) => i.dj && i.name.toLowerCase() === name.toLowerCase()) : undefined;
+    if (earlier) {
+      const slots = (earlier.slots ?? 1) + 1;
+      if (slots > MAX_SLOTS) {
+        warn(`${ws.name} row ${r} skipped: ${name} would have more than ${MAX_SLOTS} slots in ${weekLabel(year!, month, weekNo!, true)}`);
+        continue;
+      }
+      const total = earlier.amountCents * (slots - 1) + toCents(amount!);
+      if (toCents(amount!) !== earlier.amountCents) {
+        warn(`${ws.name} row ${r}: ${name} is listed with different rates in ${weekLabel(year!, month, weekNo!, true)}. The slots are paid at the average rate, so the total is the same as in the file.`);
+      }
+      earlier.amountCents = Math.round(total / slots);
+      earlier.slots = slots;
+      if (notes !== '' && !earlier.notes.split('; ').includes(notes)) earlier.notes = [earlier.notes, notes].filter(Boolean).join('; ').slice(0, 1000);
       continue;
     }
     bucket.items.push({
@@ -416,6 +428,7 @@ function parseFlat(ws: ExcelJS.Worksheet, warn: (m: string) => void, organisatio
 // Resident DJ list import
 // ---------------------------------------------------------------------------
 
+const MAX_SLOTS = 14;
 const MAX_DJS_PER_FILE = 200;
 
 /**
@@ -537,7 +550,7 @@ export interface ParsedDjList {
 
 /**
  * Reads a list of resident DJs. The first rows must hold a header with a Name column (or "DJ") and a
- * Rate column (or "Fee" or "Amount"); Notes and Slots (nights played in the week, 1 to 14) are optional. One DJ appears once: repeats are skipped and reported.
+ * Rate column (or "Fee" or "Amount"); Notes and Slots (nights played in the week, 1 to 14) are optional. A DJ listed more than once has that many slots: the rows are added up.
  */
 export async function parseResidentDjs(data: Buffer): Promise<ParsedDjList> {
   const sheets = await readSheets(data);
@@ -565,8 +578,8 @@ export async function parseResidentDjs(data: Buffer): Promise<ParsedDjList> {
     }
     if (!headerRow) continue;
 
-    const djs: NewDj[] = [];
-    const seen = new Set<string>();
+    // A DJ listed more than once is a DJ with more than one slot: one row for each night they play. Rows are added up.
+    const found = new Map<string, { dj: NewDj; rows: number; slots: number; totalCents: number; rates: Set<number> }>();
     for (let r = headerRow + 1; r <= ws.rowCount; r++) {
       const row = ws.getRow(r);
       const nameText = cellText(row.getCell(nameCol).value);
@@ -581,23 +594,47 @@ export async function parseResidentDjs(data: Buffer): Promise<ParsedDjList> {
       // Slots are optional: an empty cell leaves a DJ's slots as they are (1 for a new DJ).
       const slotsText = slotsCol ? cellText(row.getCell(slotsCol).value) : '';
       const slots = slotsText === '' ? undefined : Number(slotsText);
-      if (slots !== undefined && !(Number.isInteger(slots) && slots >= 1 && slots <= 14)) problems.push('slots (a whole number from 1 to 14)');
+      if (slots !== undefined && !(Number.isInteger(slots) && slots >= 1 && slots <= MAX_SLOTS)) problems.push(`slots (a whole number from 1 to ${MAX_SLOTS})`);
       if (problems.length) {
         warn(`Row ${r} skipped: check the ${problems.join(' and ')}`);
         continue;
       }
       const key = nameText.toLowerCase();
-      if (seen.has(key)) {
-        warn(`Row ${r} skipped: ${nameText} is already in the list`);
+      const rateCents = toCents(rate!);
+      const notes = notesCol ? cellText(row.getCell(notesCol).value).slice(0, 1000) : '';
+      const earlier = found.get(key);
+      if (!earlier) {
+        found.set(key, {
+          dj: { name: nameText, rateCents, notes, ...(slots === undefined ? {} : { slots }) },
+          rows: 1,
+          slots: slots ?? 1,
+          totalCents: rateCents * (slots ?? 1),
+          rates: new Set([rateCents]),
+        });
         continue;
       }
-      seen.add(key);
-      djs.push({
-        name: nameText,
-        rateCents: toCents(rate!),
-        notes: notesCol ? cellText(row.getCell(notesCol).value).slice(0, 1000) : '',
-        ...(slots === undefined ? {} : { slots }),
-      });
+      if (earlier.slots + (slots ?? 1) > MAX_SLOTS) {
+        warn(`Row ${r} skipped: ${nameText} would have more than ${MAX_SLOTS} slots`);
+        continue;
+      }
+      earlier.rows += 1;
+      earlier.slots += slots ?? 1;
+      earlier.totalCents += rateCents * (slots ?? 1);
+      earlier.rates.add(rateCents);
+      // Different notes (the nights, say) are kept together.
+      if (notes !== '' && !earlier.dj.notes.split('; ').includes(notes)) earlier.dj.notes = [earlier.dj.notes, notes].filter(Boolean).join('; ').slice(0, 1000);
+    }
+    const djs: NewDj[] = [];
+    for (const e of found.values()) {
+      if (e.rows > 1) {
+        e.dj.slots = e.slots;
+        // One rate is kept for every slot. If the rows differ, the average keeps what the DJ is paid in total the same as the file.
+        if (e.rates.size > 1) {
+          e.dj.rateCents = Math.round(e.totalCents / e.slots);
+          warn(`${e.dj.name} is listed ${e.rows} times with different rates. They are counted as ${e.slots} slots at the average rate, so the total is the same as in the file.`);
+        }
+      }
+      djs.push(e.dj);
     }
     if (djs.length > MAX_DJS_PER_FILE) throw new ImportError(`A file can have at most ${MAX_DJS_PER_FILE} DJs`);
     if (djs.length === 0) throw new ImportError('No DJs were found below the header row');

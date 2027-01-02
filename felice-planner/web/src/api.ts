@@ -6,6 +6,10 @@ import type {
   ActualWeekSummary,
   AllocationReport,
   BudgetReport,
+  CurrentUser,
+  OrgAssignment,
+  Role,
+  UserSummary,
   VarianceReport,
   CompareMode,
   CompareReport,
@@ -252,12 +256,59 @@ const backup = {
   restore: (file: File) => request<RestoreResult>('POST', '/backup/restore', file),
 };
 
+/** What the administrator gives when adding or editing a user. */
+export interface UserInput {
+  username: string;
+  displayName: string;
+  role: Role;
+  /** Only a normal user has any; the others are not assigned to organisations. */
+  organisations: OrgAssignment[];
+  /** Left out or empty: the server makes a temporary password. Only used when adding. */
+  password?: string;
+}
+
+/** A password handed to a person once: they must replace it when they first sign in. */
+export interface GivenPassword {
+  user: UserSummary;
+  temporaryPassword: string;
+}
+
+/** The fields of an organisation the administrator sets. `linkColor` empty means none. */
+export interface OrganisationInput {
+  name: string;
+  color: string;
+  linkColor: string;
+}
+
+/** The administrator's tasks: users and organisations. (Backups are under `backup`.) */
+const admin = {
+  users: () => request<UserSummary[]>('GET', '/admin/users'),
+  addUser: (input: UserInput) => request<GivenPassword>('POST', '/admin/users', input),
+  updateUser: (id: number, input: Omit<UserInput, 'password'>) => request<UserSummary>('PUT', `/admin/users/${id}`, input),
+  disableUser: (id: number) => request<UserSummary>('POST', `/admin/users/${id}/disable`),
+  enableUser: (id: number) => request<UserSummary>('POST', `/admin/users/${id}/enable`),
+  /** A new temporary password, made by the server, that the person must replace at next sign-in. */
+  resetPassword: (id: number) => request<GivenPassword>('POST', `/admin/users/${id}/reset-password`, {}),
+  deleteUser: (id: number) => request<void>('DELETE', `/admin/users/${id}`),
+  organisations: () => request<Organisation[]>('GET', '/admin/organisations'),
+  addOrganisation: (input: OrganisationInput) => request<Organisation>('POST', '/admin/organisations', input),
+  updateOrganisation: (id: number, input: OrganisationInput) => request<Organisation>('PUT', `/admin/organisations/${id}`, input),
+  /** Deletes the organisation and all its data. The name must be given as confirmation. A copy is saved first; its file name is returned. */
+  deleteOrganisation: (id: number, confirmName: string) => request<{ safetyCopy: string }>('DELETE', `/admin/organisations/${id}`, { confirmName }),
+  setLogo: (id: number, file: File) => request<Organisation>('PUT', `/admin/organisations/${id}/logo`, file),
+  removeLogo: (id: number) => request<Organisation>('DELETE', `/admin/organisations/${id}/logo`),
+};
+
 export const api = {
-  me: () => request<{ authenticated: boolean }>('GET', '/auth/me'),
-  login: (password: string) => request<{ ok: true }>('POST', '/auth/login', { password }),
+  me: () => request<{ authenticated: boolean; user?: CurrentUser }>('GET', '/auth/me'),
+  login: (username: string, password: string) => request<{ ok: true; user: CurrentUser }>('POST', '/auth/login', { username, password }),
   logout: () => request<{ ok: true }>('POST', '/auth/logout'),
+  /** The signed-in person chooses a new password. They must give the current one. */
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ ok: true; user: CurrentUser }>('POST', '/auth/password', { currentPassword, newPassword }),
   organisations: () => request<Organisation[]>('GET', '/orgs'),
   org: orgApi,
   master,
   backup,
+  admin,
 };

@@ -6,6 +6,7 @@ import { ALLOCATIONS, MAX_ALLOCATION, allocationStatus, type AllocationState } f
 import type { AllocationCell, AllocationPair, AllocationReport, GroupBy, Organisation } from '../../shared/types.ts';
 import { Card, ErrorBanner, Loading } from './components.tsx';
 import { errorMessage, money, useAsync } from './lib.ts';
+import { useCanEdit } from './org.tsx';
 
 /** "R 500,00 under", "R 200,00 over" or "on the lump sum", so which side of it you are on never depends on colour. */
 export function remainingText(remaining: number): string {
@@ -31,6 +32,7 @@ export function AllocationBar({
   spent: number;
   onSave: (value: number | null) => Promise<void>;
 }) {
+  const canEdit = useCanEdit();
   const [text, setText] = useState(allocated === null ? '' : String(allocated));
   const [error, setError] = useState<string | null>(null);
   useEffect(() => setText(allocated === null ? '' : String(allocated)), [allocated]);
@@ -66,6 +68,7 @@ export function AllocationBar({
           min={0}
           step="0.01"
           placeholder="None set"
+          readOnly={!canEdit}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onBlur={() => void save()}

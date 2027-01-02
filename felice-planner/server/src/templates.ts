@@ -140,7 +140,7 @@ async function buildPlannedWeeks(): Promise<Buffer> {
       ['Amount', 'In rand, with a full stop for cents (1500.50). For acts, hosts and DJs this is the rate (fee).'],
       ['Rider cost', 'Headline Acts and Hosts & Promoters: the rider cost of that booking (0 if none). Leave empty for other categories.'],
       ['Notes', 'Optional, up to 1000 characters.'],
-      ['Resident DJ', 'Optional. Yes marks an individual resident DJ (Resident DJs category only). A DJ can be in a week once.'],
+      ['Resident DJ', 'Optional. Yes marks an individual resident DJ (Resident DJs category only). A DJ is in a week once: the same DJ on more rows of the same week adds a slot for each.'],
       ['Organisation', 'Optional extra column, as in a combined export. When present, only rows for the organisation you are importing into are used.'],
     ],
     ['Column', 'What to enter'],
@@ -365,7 +365,7 @@ async function buildResidentDjs(): Promise<Buffer> {
       'DJs already in the week or list get the new rate, new DJs are added, and nobody is removed. Use Preview first.',
     ],
     [
-      ['Name', 'The DJ. A heading of "DJ" also works. A DJ appears once: repeats in the file are skipped.'],
+      ['Name', 'The DJ. A heading of "DJ" also works. A DJ who plays more than one night can be listed once for each night: the rows are added up as slots (three rows is three slots).'],
       ['Rate', 'In rand. 1500, R1 500,00 and 1,500.50 are all read correctly. A heading of Fee or Amount also works.'],
       ['Notes', 'Optional. A heading of Reference or Comments also works.'],
       ['Slots', 'Optional. How many slots (nights) the DJ plays in the week, 1 to 14. Leave it empty to keep the DJ\'s slots as they are (1 for a new DJ). A heading of Nights also works.'],

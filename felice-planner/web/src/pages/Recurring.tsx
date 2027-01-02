@@ -4,12 +4,13 @@ import type { LineItem } from '../../../shared/types.ts';
 import { Card, ErrorBanner, Loading } from '../components.tsx';
 import { CategorySection, type LineActions } from '../ItemEditor.tsx';
 import { money, useAsync } from '../lib.ts';
-import { OrgBadge, useOrg } from '../org.tsx';
+import { OrgBadge, useCanEdit, useOrg } from '../org.tsx';
 import { HostImport } from '../Hosts.tsx';
 import { ResidentDjSection, djActions } from '../ResidentDjs.tsx';
 
 export function RecurringPage() {
   const { api } = useOrg();
+  const canEdit = useCanEdit();
   const actions: LineActions = {
     add: (item) => api.addRecurring(item),
     update: (id, item) => api.updateRecurring(id, item),
@@ -59,7 +60,7 @@ export function RecurringPage() {
                 items={items.filter((i) => i.category === c.key)}
                 onItemsChange={(changed) => setData([...items.filter((i) => i.category !== c.key), ...changed])}
               />
-              {c.key === 'hosts' && <HostImport importList={(file, dryRun) => api.importRecurringHosts(file, dryRun)} onImported={reload} />}
+              {c.key === 'hosts' && canEdit && <HostImport importList={(file, dryRun) => api.importRecurringHosts(file, dryRun)} onImported={reload} />}
             </Fragment>
           ),
         )}

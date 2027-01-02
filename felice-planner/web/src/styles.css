@@ -58,10 +58,6 @@
 .shell:not(.themed) .kpi {
   border-top: 3px solid var(--gold);
 }
-/* Felice's azul blue is the colour of its links. */
-.shell[data-org='felice'] {
-  --link: #1d4ed8;
-}
 
 * {
   box-sizing: border-box;
@@ -262,9 +258,28 @@ a {
   font-weight: 600;
 }
 .signout {
-  margin-top: auto;
   color: #c3cad8;
 }
+/* Who is signed in, your account and signing out sit at the foot of the menu. */
+.account-box {
+  margin-top: auto;
+  display: grid;
+  gap: 0.15rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  padding-top: 0.75rem;
+}
+.account-name {
+  display: grid;
+  padding: 0.25rem 0.75rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.account-role {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: #c3cad8;
+}
+
 
 main {
   padding: 1.5rem 2rem 3rem;
@@ -689,8 +704,14 @@ tfoot td {
 }
 .login-card h1 {
   padding: 0;
-  font-size: 1.6rem;
+  font-size: 2rem;
+  text-align: center;
   color: var(--midnight);
+}
+.login-card .tagline {
+  margin: 0 0 1rem;
+  text-align: center;
+  color: var(--muted);
 }
 .login-card button {
   margin-top: 0.5rem;
@@ -760,13 +781,6 @@ tfoot td {
 }
 
 
-.login-logos {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  justify-content: center;
-  margin-bottom: 0.75rem;
-}
 
 /* Marker for "All organisations" in the switcher (the organisations show their logos). */
 .dot {
@@ -1171,4 +1185,190 @@ td.alloc-over {
 .phone-collapse .period .month-field select {
   flex: 1;
   min-width: 0;
+}
+
+/* Users, organisations and accounts */
+.logo-tile.light {
+  background: #fff;
+  border: 1px solid var(--border);
+}
+.logo-tile.light img {
+  padding: 2px;
+}
+/* A logo someone uploaded sits on a white tile, which stands out on the dark menu. */
+.sidebar .logo-tile.light {
+  border-color: transparent;
+}
+.view-only-note {
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  margin: 0 0 1rem;
+}
+.centered {
+  text-align: center;
+}
+.block {
+  display: block;
+}
+.facts {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+}
+.facts dt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+.password-form,
+.user-form,
+.org-form {
+  display: grid;
+  gap: 0.35rem;
+  max-width: 640px;
+}
+.password-form {
+  max-width: 380px;
+}
+.password-form p,
+.user-form p,
+.org-form p {
+  margin: 0 0 0.5rem;
+}
+.user-form .row,
+.org-form .row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.org-form input[type='color'],
+.org-form .row input[type='color'] {
+  width: 4rem;
+  height: 2.4rem;
+  padding: 0.15rem;
+}
+.assignments {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  margin: 0.25rem 0 0.5rem;
+}
+.assignments legend {
+  font-size: 0.85rem;
+  color: var(--muted);
+  padding: 0 0.25rem;
+}
+.assignment {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.assignment .check {
+  margin: 0.3rem 0;
+}
+.assignment select {
+  width: auto;
+}
+.users td,
+.users th {
+  vertical-align: top;
+}
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  justify-content: flex-end;
+}
+tr.ignored {
+  color: var(--muted);
+}
+.temp-password {
+  border-left: 4px solid var(--gold);
+}
+.password-box {
+  margin: 0.75rem 0;
+}
+.password-box code {
+  display: inline-block;
+  padding: 0.6rem 0.9rem;
+  font-size: 1.15rem;
+  letter-spacing: 0.03em;
+  background: var(--gold-soft);
+  border: 1px dashed var(--gold-deep);
+  border-radius: 6px;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.link-button.dark {
+  color: var(--muted);
+  text-align: center;
+}
+.link-button.dark:hover {
+  background: #f1ede8;
+}
+.org-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+.org-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+.org-row-text {
+  display: grid;
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.logo-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.swatch {
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  vertical-align: -0.1rem;
+}
+/* A sample of a company's pages, using the same mixing as the app does for them. */
+.org-preview {
+  --accent: color-mix(in srgb, var(--org) 80%, #000);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--org);
+  border-radius: 6px;
+  margin: 0.5rem 0;
+}
+.org-preview .sample-button {
+  background: var(--accent);
+  color: #fff;
+  border-radius: 6px;
+  padding: 0.45rem 0.9rem;
+}
+@media (max-width: 900px) {
+  .user-form .row,
+  .org-form .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .row-actions {
+    justify-content: flex-start;
+  }
 }

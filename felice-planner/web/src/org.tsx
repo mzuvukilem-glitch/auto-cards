@@ -38,12 +38,24 @@ export function OrgLayout() {
     () => (org ? { org, api: api.org(org.slug), path: (suffix = '') => `/o/${org.slug}${suffix}` } : null),
     [org],
   );
-  if (!value) return <Navigate to="/master" replace />;
+  // Not a company this person can open (or not one at all): back to their own home page.
+  if (!value) return <Navigate to="/" replace />;
   return (
     <OrgContext.Provider key={value.org.slug} value={value}>
+      {value.org.permission === 'view' && (
+        <p className="view-only-note" role="status">
+          You have view-only access to {value.org.name}. You can look at everything, but not change it.
+        </p>
+      )}
       <Outlet />
     </OrgContext.Provider>
   );
+}
+
+/** Whether the signed-in person may change this organisation's data. Outside an organisation's pages there is nothing to restrict. */
+export function useCanEdit(): boolean {
+  const value = useContext(OrgContext);
+  return value ? value.org.permission !== 'view' : true;
 }
 
 /** The organisation's logo, shown in page headings. */
@@ -51,7 +63,7 @@ export function OrgBadge() {
   const { org } = useOrg();
   return (
     <span className="org-badge">
-      <OrgLogo slug={org.slug} name={org.name} height={30} />
+      <OrgLogo slug={org.slug} name={org.name} height={30} hasLogo={org.hasLogo} logoVersion={org.logoVersion} />
     </span>
   );
 }

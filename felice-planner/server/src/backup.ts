@@ -6,6 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { backupDir, dbPath } from './config.ts';
+import { copyTo } from './snapshot.ts';
 
 const { values } = parseArgs({ options: { out: { type: 'string' } } });
 
@@ -23,11 +24,11 @@ if (existsSync(target)) {
 }
 mkdirSync(dirname(target), { recursive: true });
 
-// VACUUM INTO is SQLite's own consistent copy. It is safe while the app is running.
+// VACUUM INTO is SQLite's own consistent copy, safe while the app is running. The copy leaves out the users.
 const db = new DatabaseSync(source);
 try {
   db.exec('PRAGMA busy_timeout = 5000');
-  db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+  copyTo(db, target);
 } finally {
   db.close();
 }

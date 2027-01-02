@@ -22,7 +22,8 @@ function BackupCard() {
     <Card title="Back up">
       <p className="muted">
         Saves <strong>everything</strong> for every company in one file: weeks and cost lines, riders and rider prices, recurring costs and imported
-        actuals. Keep the file somewhere safe, such as a different drive or a cloud folder. It is safe to do while the planner is being used.
+        actuals. People's accounts and passwords are <strong>not</strong> in it, and restoring never changes who can sign in. Keep the file somewhere safe,
+        such as a different drive or a cloud folder. It is safe to do while the planner is being used.
       </p>
       <a className="button primary" href={api.backup.url} download>
         Download backup
@@ -40,6 +41,19 @@ const COLUMNS: { label: string; value: (o: BackupSummary['orgs'][number]) => str
   { label: 'Latest week', value: (o) => o.latestWeek ?? '–' },
 ];
 
+/**
+ * Every company in either the current data or the backup, current ones first. A company added since the backup was made is
+ * missing from the backup (restoring empties it); one deleted since is missing from the current data (restoring brings it back).
+ */
+function companies(result: RestoreResult) {
+  const all = [...result.current.orgs, ...result.backup.orgs.filter((b) => !result.current.orgs.some((c) => c.slug === b.slug))];
+  return all.map((o) => ({
+    slug: o.slug,
+    name: o.name,
+    now: result.current.orgs.find((c) => c.slug === o.slug),
+    backup: result.backup.orgs.find((b) => b.slug === o.slug),
+  }));
+}
 function Comparison({ result }: { result: RestoreResult }) {
   return (
     <div className="table-scroll">
@@ -56,23 +70,28 @@ function Comparison({ result }: { result: RestoreResult }) {
           </tr>
         </thead>
         <tbody>
-          {result.current.orgs.flatMap((now, i) => {
-            const backup = result.backup.orgs[i]!;
-            return [
-              { key: `${now.slug}-now`, name: now.name, which: 'Now', org: now },
-              { key: `${now.slug}-backup`, name: now.name, which: 'In the backup', org: backup },
+          {companies(result).flatMap(({ slug, name, now, backup }) =>
+            [
+              { key: `${slug}-now`, which: 'Now', org: now, missing: 'Not here now. Restoring brings it back.' },
+              { key: `${slug}-backup`, which: 'In the backup', org: backup, missing: 'Not in this backup. Restoring empties it.' },
             ].map((r) => (
               <tr key={r.key}>
-                <th scope="row">{r.which === 'Now' ? r.name : <span className="sr-only">{r.name}</span>}</th>
+                <th scope="row">{r.which === 'Now' ? name : <span className="sr-only">{name}</span>}</th>
                 <td>{r.which}</td>
-                {COLUMNS.map((c) => (
-                  <td key={c.label} className="num">
-                    {c.value(r.org)}
+                {r.org ? (
+                  COLUMNS.map((c) => (
+                    <td key={c.label} className="num">
+                      {c.value(r.org!)}
+                    </td>
+                  ))
+                ) : (
+                  <td colSpan={COLUMNS.length} className="muted">
+                    {r.missing}
                   </td>
-                ))}
+                )}
               </tr>
-            ));
-          })}
+            )),
+          )}
         </tbody>
       </table>
     </div>
@@ -102,7 +121,7 @@ function RestoreCard() {
   }
 
   async function restore({ file, result }: { file: File; result: RestoreResult }) {
-    const names = result.current.orgs.map((o) => o.name).join(' and ');
+    const names = companies(result).map((c) => c.name).join(' and ');
     if (!window.confirm(`Replace all the data for ${names} with this backup? What is there now is saved first, so this can be undone.`)) return;
     setBusy(true);
     setError(null);

@@ -2,7 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react';
 import type { RiderPrice, RiderPriceImportResult } from '../../../shared/types.ts';
 import { Card, ErrorBanner, Loading, TemplateLink } from '../components.tsx';
 import { errorMessage, money, useAsync } from '../lib.ts';
-import { OrgBadge, useOrg } from '../org.tsx';
+import { OrgBadge, useCanEdit, useOrg } from '../org.tsx';
 
 /** A cost as typed. Returns null if it is empty, not a number, or negative. */
 const parseCost = (text: string): number | null => {
@@ -13,6 +13,7 @@ const parseCost = (text: string): number | null => {
 
 export function RiderPricesPage() {
   const { api } = useOrg();
+  const canEdit = useCanEdit();
   const { data, error, loading, setData, reload } = useAsync(() => api.riderPrices(), []);
   const prices = data ?? [];
   const replace = (next: RiderPrice[]) => setData([...next].sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase())));
@@ -41,7 +42,7 @@ export function RiderPricesPage() {
       ) : (
         <Card title={`Price list (${prices.length} item${prices.length === 1 ? '' : 's'})`}>
           {prices.length === 0 ? (
-            <p className="muted">The list is empty. Add items below, or import them from a file.</p>
+            <p className="muted">{canEdit ? 'The list is empty. Add items below, or import them from a file.' : 'The list is empty.'}</p>
           ) : (
             <div className="table-scroll">
               <table className="items price-list">
@@ -51,9 +52,11 @@ export function RiderPricesPage() {
                     <th scope="col" className="num">
                       Cost incl VAT (R)
                     </th>
-                    <th scope="col">
-                      <span className="sr-only">Actions</span>
-                    </th>
+                    {canEdit && (
+                      <th scope="col">
+                        <span className="sr-only">Actions</span>
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -69,16 +72,17 @@ export function RiderPricesPage() {
               </table>
             </div>
           )}
-          <AddPriceForm onAdded={(added) => replace([...prices, added])} />
+          {canEdit && <AddPriceForm onAdded={(added) => replace([...prices, added])} />}
         </Card>
       )}
-      <PriceImport onImported={reload} />
+      {canEdit && <PriceImport onImported={reload} />}
     </>
   );
 }
 
 function PriceRow({ price, onSaved, onDeleted }: { price: RiderPrice; onSaved: (p: RiderPrice) => void; onDeleted: () => void }) {
   const { api } = useOrg();
+  const canEdit = useCanEdit();
   const [name, setName] = useState(price.name);
   const [cost, setCost] = useState(String(price.cost));
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +118,7 @@ function PriceRow({ price, onSaved, onDeleted }: { price: RiderPrice; onSaved: (
     <>
       <tr>
         <td>
-          <input aria-label="Item" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} onBlur={save} />
+          <input aria-label="Item" value={name} maxLength={200} readOnly={!canEdit} onChange={(e) => setName(e.target.value)} onBlur={save} />
         </td>
         <td className="num">
           <input
@@ -124,16 +128,19 @@ function PriceRow({ price, onSaved, onDeleted }: { price: RiderPrice; onSaved: (
             min={0}
             step="0.01"
             required
+            readOnly={!canEdit}
             value={cost}
             onChange={(e) => setCost(e.target.value)}
             onBlur={save}
           />
         </td>
-        <td>
-          <button type="button" className="icon-button" aria-label={`Remove ${price.name}`} onClick={remove}>
-            ✕
-          </button>
-        </td>
+        {canEdit && (
+          <td>
+            <button type="button" className="icon-button" aria-label={`Remove ${price.name}`} onClick={remove}>
+              ✕
+            </button>
+          </td>
+        )}
       </tr>
       {error && (
         <tr>

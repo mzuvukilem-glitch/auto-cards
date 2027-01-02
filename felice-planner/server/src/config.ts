@@ -22,7 +22,6 @@ export function backupDir(): string {
 export interface ServerConfig {
   port: number;
   host: string;
-  password: string;
   sessionSecret: string;
   cookieSecure: boolean;
   /** How many reverse proxies sit in front of the app (0 = none). The sign-in limit counts each visitor's address. */
@@ -32,12 +31,10 @@ export interface ServerConfig {
 /** Reads and validates server settings. Refuses to start with weak or missing secrets. */
 export function loadServerConfig(): ServerConfig {
   const errors: string[] = [];
-  const password = process.env.APP_PASSWORD ?? '';
   const sessionSecret = process.env.SESSION_SECRET ?? '';
   const port = Number(process.env.PORT || 4000);
   const trustProxy = Number(process.env.TRUST_PROXY || 0);
 
-  if (password.length < 12) errors.push('APP_PASSWORD must be set and at least 12 characters long');
   if (sessionSecret.length < 32) errors.push('SESSION_SECRET must be set and at least 32 characters long');
   if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('PORT must be a whole number between 1 and 65535');
 
@@ -50,7 +47,6 @@ export function loadServerConfig(): ServerConfig {
     port,
     // Local-only by default. Set HOST=0.0.0.0 to expose on the network (put HTTPS in front first).
     host: process.env.HOST || '127.0.0.1',
-    password,
     sessionSecret,
     cookieSecure: process.env.COOKIE_SECURE === 'true',
     trustProxy,

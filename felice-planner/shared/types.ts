@@ -3,14 +3,53 @@ import type { CategoryKey, VarianceGroupKey } from './categories.ts';
 
 export type ByCategory = Record<CategoryKey, number>;
 
+/** What a person may do in the app. A super user sees and edits every organisation, an admin only administers, a user works in the organisations they are assigned. */
+export type Role = 'superuser' | 'admin' | 'user';
+
+/** What an assigned user may do in one organisation: read it, or read and change it. */
+export type Permission = 'view' | 'full';
+
 /** A company with its own planner, recurring costs and reports (for example Felice or Alur). */
 export interface Organisation {
   id: number;
   /** URL-safe short name, e.g. "felice". */
   slug: string;
   name: string;
-  /** Accent colour used to tell the organisations apart. */
+  /** The company's brand colour: it colours the app inside the company's pages and its bars in the charts. */
   color: string;
+  /** A second colour for links inside the company's pages. Left out: links take the brand colour. */
+  linkColor?: string | null;
+  /** True when a logo was uploaded for the company (the bundled Felice and Alur logos are not counted). */
+  hasLogo?: boolean;
+  /** Changes whenever the logo does, so a browser fetches the new one. */
+  logoVersion?: number;
+  /** What the signed-in user may do here. Only on the list of organisations the user can open. */
+  permission?: Permission;
+}
+
+/** The signed-in person. */
+export interface CurrentUser {
+  id: number;
+  username: string;
+  displayName: string;
+  role: Role;
+  /** True while the person is using a password an administrator gave them: they must choose their own before anything else. */
+  mustChangePassword: boolean;
+}
+
+/** One organisation a user is assigned to, and what they may do there. */
+export interface OrgAssignment {
+  slug: string;
+  permission: Permission;
+}
+
+/** A user as the administrator sees them. */
+export interface UserSummary extends CurrentUser {
+  active: boolean;
+  /** Empty for super users and admins: they are not assigned to organisations. */
+  organisations: OrgAssignment[];
+  lastSignIn: string | null;
+  created: string;
 }
 
 /** Totals for one organisation within a report. */

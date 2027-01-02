@@ -56,6 +56,38 @@ describe('backing up', () => {
   });
 });
 
+describe('a company added after the backup was made', () => {
+  it('is shown as not in the backup, and the restore says it will be emptied', async () => {
+    const later = org('later', 'Added Later', { weeks: 3, lines: 12 });
+    install({ 'POST /backup/restore': { ...CHECK, current: { orgs: [...CHECK.current.orgs, later] } } });
+    const { user } = open();
+    await choose(user);
+    await screen.findByRole('heading', { name: 'What is in this backup' });
+    const rows = within(restoreCard()).getAllByRole('row').map((r) => cells(r));
+    expect(rows.slice(-2)).toEqual([
+      ['Added Later', 'Now', '3', '12', '0', '0', '0', '–'],
+      ['Added Later', 'In the backup', 'Not in this backup. Restoring empties it.'],
+    ]);
+  });
+});
+describe('a company deleted after the backup was made', () => {
+  it('is listed with nothing under Now, and the restore says it will be brought back', async () => {
+    const back = org('gone', 'Deleted Co', { weeks: 4, lines: 20, latestWeek: 'May 2026 W3' });
+    install({ 'POST /backup/restore': { ...CHECK, backup: { orgs: [...CHECK.backup.orgs, back] } } });
+    const { user } = open();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await choose(user);
+    await screen.findByRole('heading', { name: 'What is in this backup' });
+    const rows = within(restoreCard()).getAllByRole('row').map((r) => cells(r));
+    expect(rows.slice(-2)).toEqual([
+      ['Deleted Co', 'Now', 'Not here now. Restoring brings it back.'],
+      ['Deleted Co', 'In the backup', '4', '20', '0', '0', '0', 'May 2026 W3'],
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Restore this backup' }));
+    expect(confirm.mock.calls[0]![0]).toMatch(/for Felice and Alur and Deleted Co with this backup/);
+    confirm.mockRestore();
+  });
+});
 describe('checking a backup file', () => {
   it('sends the file to be checked without restoring it, and shows it next to the current data', async () => {
     const mock = install();

@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
+import type { CurrentUser } from '../../../shared/types.ts';
 import { api } from '../api.ts';
 import { ErrorBanner } from '../components.tsx';
 import { errorMessage } from '../lib.ts';
-import { OrgLogo, SIGN_IN_ORGS } from '../logos.tsx';
 
-export function LoginPage({ onSignedIn }: { onSignedIn: () => void }) {
+export function LoginPage({ onSignedIn }: { onSignedIn: (user: CurrentUser) => void }) {
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -14,8 +15,7 @@ export function LoginPage({ onSignedIn }: { onSignedIn: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      await api.login(password);
-      onSignedIn();
+      onSignedIn((await api.login(username.trim(), password)).user);
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -25,27 +25,25 @@ export function LoginPage({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <main className="login">
       <form className="card login-card" onSubmit={submit}>
-        <div className="login-logos">
-          {SIGN_IN_ORGS.map((o) => (
-            <OrgLogo key={o.slug} slug={o.slug} name={o.name} variant="full" height={54} />
-          ))}
-        </div>
         <h1>
           Soiree<span>HQ</span>
         </h1>
-        <p className="muted">Marketing and entertainment budget planner</p>
-        <label htmlFor="password">Password</label>
+        <p className="tagline">Your Central Hub For Flawless Events.</p>
+        <label htmlFor="username">Username</label>
         <input
-          id="password"
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          id="username"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
           required
           autoFocus
         />
+        <label htmlFor="password">Password</label>
+        <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         <ErrorBanner message={error} />
-        <button type="submit" className="primary" disabled={busy || password === ''}>
+        <button type="submit" className="primary" disabled={busy || username.trim() === '' || password === ''}>
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
       </form>

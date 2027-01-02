@@ -3,7 +3,8 @@
 A web app for planning and reporting the weekly event costs of two sister companies, **Felice** and **Alur**.
 
 * Each company has its **own** weekly planner, recurring costs, dashboard, reports, comparisons and Excel import/export.
-* A **master view** combines both companies for a single dashboard, combined reports and an organisation-vs-organisation comparison. It is read-only.
+* An admin can **add and delete organisations** in the app, with a logo and colours; a deletion needs the name typed and saves a copy first, so it can be undone from Backup & restore.
+* A **master view** combines all companies for a single dashboard, combined reports and an organisation-vs-organisation comparison. It is read-only.
 * Every headline act and host is captured with a **rate and a rider cost**; the totals always add up.
 * It started as an Excel workbook (the "weekly planner"). The app reproduces that workbook's figures to the cent, and explains where the old sheet's own totals were wrong.
 
@@ -36,11 +37,13 @@ You need **Node.js 24 or newer**.
 ```bash
 cd felice-planner
 npm install
-npm run setup     # creates server/.env with a random password (printed once)
+npm run setup     # creates server/.env with a random session secret
+npm run user:create -w server -- owner superuser   # the first accounts: prints a temporary password
+npm run user:create -w server -- keeper admin
 npm run dev       # then open http://localhost:5173
 ```
 
-Sign in with the password from `server/.env` (`APP_PASSWORD`).
+Sign in with the username and the temporary password the command printed. You are asked to choose your own password straight away. There are three kinds of account: a **super user** (sees and changes everything in every organisation), an **admin** (looks after users, organisations and backups, and sees no figures) and **normal users** (only the organisations they are given, with view-only or full access). See the [user guide](docs/user-guide.md#1-signing-in).
 
 For a single-process run: `npm run build`, then `npm start`, and open <http://127.0.0.1:4000>.
 
@@ -89,14 +92,14 @@ See the [operations guide](docs/operations.md#13-project-layout) for the full fi
 
 ```bash
 npm run typecheck      # server, web and shared code
-npm test               # server (276 tests: 275 run, 1 optional live-database check) and web (441 tests)
+npm test               # server (486 tests) and web (679 tests)
 npm run test:coverage  # the same, failing unless statements, branches, functions and lines are all 100%
 npm run build          # production build of the web app
 ```
 
 ## Security at a glance
 
-* One shared password opens **both** companies. There are no separate logins per company.
+* Everyone signs in with their own username and password (stored as a salted hash, at least 12 characters). A normal user sees only the organisations an admin gave them, and view-only users cannot change anything: the server refuses it, not just the screen. Admins manage accounts but see no figures; only a super user sees the combined pages.
 * The app listens on `127.0.0.1` only by default. Put HTTPS in front of it before sharing it, and set `COOKIE_SECURE=true`.
 * Keep `server/.env` and `server/data/` private; both are excluded from version control.
 

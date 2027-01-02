@@ -7,7 +7,7 @@ import { after, before, describe, test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { openDb } from '../src/db.ts';
 import ExcelJS from 'exceljs';
-import { buildPaymentSchedule, parseResidentDjs } from '../src/excel.ts';
+import { buildPaymentSchedule, parseResidentDjs, parseWorkbook } from '../src/excel.ts';
 import { createStores } from '../src/stores.ts';
 import { start, workbook, type Reply, type Running } from './support.ts';
 
@@ -165,6 +165,124 @@ describe('slots on a resident DJ', () => {
     const csv = await parseResidentDjs(Buffer.from('Name,Rate,Slots\nA,50,2\n'));
     assert.equal(csv.djs[0]!.slots, 2);
     assert.equal('slots' in (await parseResidentDjs(await workbook({ DJs: [['Name', 'Rate'], ['A', 50]] }))).djs[0]!, false);
+  });
+});
+
+describe('a DJ listed more than once is a DJ with more than one slot', () => {
+  const names = (djs: { name: string; rateCents: number; slots?: number; notes: string }[]) => djs.map((d) => [d.name, d.rateCents, d.slots, d.notes]);
+
+  test('a DJ listed once for each night gets that many slots, not just the first', async () => {
+    const parsed = await parseResidentDjs(
+      await workbook({
+        DJs: [
+          ['Name', 'Rate', 'Notes'],
+          ['DJ Ann', 1500, 'Friday'],
+          ['DJ Bob', 1200, ''],
+          ['dj ann', 1500, 'Saturday'],
+          ['DJ Ann', 1500, 'Friday'],
+          ['DJ Cy', 900, ''],
+        ],
+      }),
+    );
+    assert.deepEqual(parsed.warnings, [], 'the same rate each time is nothing to check');
+    assert.deepEqual(names(parsed.djs), [
+      ['DJ Ann', cents(1500), 3, 'Friday; Saturday'],
+      ['DJ Bob', cents(1200), undefined, ''],
+      ['DJ Cy', cents(900), undefined, ''],
+    ]);
+  });
+
+  test('a DJ listed once keeps their slots as they were, and the rows of a Slots column are added up', async () => {
+    const parsed = await parseResidentDjs(
+      await workbook({
+        DJs: [
+          ['Name', 'Rate', 'Slots'],
+          ['DJ Ann', 1000, 2],
+          ['DJ Ann', 1000, null],
+          ['DJ Bob', 500, 3],
+          ['DJ Cy', 400, null],
+        ],
+      }),
+    );
+    assert.deepEqual(parsed.djs.map((d) => [d.name, d.slots]), [['DJ Ann', 3], ['DJ Bob', 3], ['DJ Cy', undefined]]);
+  });
+
+  test('it is the same from a CSV file, and the import pays the rate for every slot', async () => {
+    const { djs, warnings } = await parseResidentDjs(Buffer.from('Name,Rate\nDJ Ann,1500\nDJ Ann,1500\nDJ Ann,1500\nDJ Bob,1200\n'));
+    assert.deepEqual(warnings, []);
+    const felice = createStores(openDb(':memory:')).forOrg('felice')!;
+    const week = felice.repo.createWeek({ year: 2026, month: 11, weekNo: 1, notes: '' }, false);
+    const preview = felice.repo.previewResidentDjs(week.id, djs);
+    assert.deepEqual(preview.rows.map((r) => [r.name, r.slots, r.total]), [['DJ Ann', 3, 4500], ['DJ Bob', 1, 1200]]);
+    felice.repo.importResidentDjs(week.id, djs);
+    const lines = felice.repo.getWeek(week.id).items;
+    assert.deepEqual(lines.map((i) => [i.name, i.slots, i.rate, i.amount]), [['DJ Ann', 3, 1500, 4500], ['DJ Bob', 1, 1200, 1200]]);
+    assert.equal(felice.repo.paymentSchedule(week.id).total, 5700);
+  });
+
+  test('rows with different rates are paid at the average rate, so the total is the file\'s, and it says so', async () => {
+    const parsed = await parseResidentDjs(
+      await workbook({
+        DJs: [
+          ['Name', 'Rate'],
+          ['DJ Ann', 1000],
+          ['DJ Ann', 1500],
+        ],
+      }),
+    );
+    assert.equal(parsed.djs[0]!.slots, 2);
+    assert.equal(parsed.djs[0]!.rateCents, cents(1250));
+    assert.equal(parsed.warnings.length, 1);
+    assert.match(parsed.warnings[0]!, /DJ Ann is listed 2 times with different rates.*2 slots at the average rate/);
+  });
+
+  test('a DJ cannot go past 14 slots: the extra rows are skipped and reported', async () => {
+    const rows: (string | number)[][] = [['Name', 'Rate'], ...Array.from({ length: 16 }, () => ['DJ Ann', 100])];
+    const parsed = await parseResidentDjs(await workbook({ DJs: rows }));
+    assert.equal(parsed.djs[0]!.slots, 14);
+    assert.equal(parsed.warnings.length, 2);
+    assert.match(parsed.warnings[0]!, /skipped: DJ Ann would have more than 14 slots/);
+  });
+
+  const flat = (rows: (string | number)[][]) =>
+    workbook({ 'Line Items': [['Year', 'Month', 'Week', 'Category', 'Name', 'Amount', 'Rider cost', 'Notes', 'Resident DJ'], ...rows] });
+
+  test('in a planned-weeks file a DJ listed again in the same week has another slot; another week is its own', async () => {
+    const parsed = await parseWorkbook(
+      await flat([
+        [2026, 11, 1, 'Resident DJs', 'DJ Ann', 1000, 0, 'Friday', 'Yes'],
+        [2026, 11, 1, 'Resident DJs', 'DJ Bob', 500, 0, '', 'Yes'],
+        [2026, 11, 1, 'Resident DJs', 'dj ann', 1000, 0, 'Saturday', 'Yes'],
+        [2026, 11, 1, 'Resident DJs', 'DJ Ann', 1000, 0, 'Friday', 'Yes'],
+        [2026, 11, 2, 'Resident DJs', 'DJ Ann', 1000, 0, '', 'Yes'],
+      ]),
+      2026,
+    );
+    assert.deepEqual(parsed.warnings, []);
+    const [w1, w2] = parsed.weeks;
+    assert.deepEqual(w1!.items.map((i) => [i.name, i.amountCents, i.slots, i.notes]), [
+      ['DJ Ann', cents(1000), 3, 'Friday; Saturday'],
+      ['DJ Bob', cents(500), undefined, ''],
+    ]);
+    assert.deepEqual(w2!.items.map((i) => [i.name, i.slots]), [['DJ Ann', undefined]]);
+  });
+
+  test('in a planned-weeks file, different rates are averaged with a warning, and 14 slots is the most', async () => {
+    const parsed = await parseWorkbook(
+      await flat([
+        [2026, 11, 1, 'Resident DJs', 'DJ Ann', 1000, 0, '', 'Yes'],
+        [2026, 11, 1, 'Resident DJs', 'DJ Ann', 1500, 0, '', 'Yes'],
+        ...Array.from({ length: 14 }, () => [2026, 11, 2, 'Resident DJs', 'DJ Bob', 100, 0, '', 'Yes']),
+        [2026, 11, 2, 'Resident DJs', 'DJ Bob', 100, 0, '', 'Yes'],
+      ]),
+      2026,
+    );
+    const [w1, w2] = parsed.weeks;
+    assert.deepEqual([w1!.items[0]!.slots, w1!.items[0]!.amountCents], [2, cents(1250)]);
+    assert.equal(w2!.items[0]!.slots, 14);
+    assert.equal(parsed.warnings.length, 2);
+    assert.match(parsed.warnings[0]!, /DJ Ann is listed with different rates/);
+    assert.match(parsed.warnings[1]!, /skipped: DJ Bob would have more than 14 slots/);
   });
 });
 
@@ -361,9 +479,9 @@ describe('the slots report and periods that start or end in a week', () => {
   });
 
   test('a backup keeps the slots, and restoring a backup made before slots existed gives every DJ one slot', async () => {
-    const withSlots = await app.call('GET', '/backup');
+    const withSlots = await (await app.admin()).call('GET', '/backup');
     assert.equal(withSlots.status, 200);
-    const restored = await app.upload('/backup/restore', withSlots.buffer);
+    const restored = await (await app.admin()).upload('/backup/restore', withSlots.buffer);
     assert.equal(restored.status, 200, JSON.stringify(restored.body));
     assert.equal((await app.call('GET', '/orgs/felice/reports/dj-slots?from=2040-11&to=2040-12')).body.totals.slots, 12);
 
@@ -379,7 +497,7 @@ describe('the slots report and periods that start or end in a week', () => {
       old.exec(`VACUUM INTO '${copy}'`);
       old.close();
       const { readFileSync } = await import('node:fs');
-      const done = await app.upload('/backup/restore', readFileSync(copy));
+      const done = await (await app.admin()).upload('/backup/restore', readFileSync(copy));
       assert.equal(done.status, 200, JSON.stringify(done.body));
       const r = await app.call('GET', '/orgs/felice/reports/dj-slots?from=2040-11&to=2040-12');
       assert.deepEqual(slotsOf(r.body.rows), [['Before slots', 1]]);

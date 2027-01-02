@@ -2,7 +2,7 @@ import { render, renderHook, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { OrgLogo, SIGN_IN_ORGS } from '../src/logos.tsx';
+import { OrgLogo } from '../src/logos.tsx';
 import { OrgBadge, useOrg, useOrganisations } from '../src/org.tsx';
 import { felice, mockApi, plain, renderOrgPage } from './helpers.tsx';
 
@@ -38,9 +38,6 @@ describe('OrgLogo', () => {
     expect(screen.queryByRole('img')).toBeNull();
   });
 
-  it('knows the logos shown before sign-in', () => {
-    expect(SIGN_IN_ORGS.map((o) => o.slug)).toEqual(['alur', 'felice']);
-  });
 });
 
 describe('organisation context', () => {
@@ -77,11 +74,11 @@ describe('organisation context', () => {
     expect(mock.calls[0]).toMatchObject({ method: 'GET', path: '/orgs/felice/weeks' });
   });
 
-  it('OrgLayout sends an unknown organisation to the master dashboard', () => {
+  it('OrgLayout sends an unknown organisation back to the start, where the person\'s own home page takes over', () => {
     renderOrgPage(<p>never</p>, { url: '/o/nope' });
     expect(screen.queryByText('never')).toBeNull();
     expect(screen.getByTestId('elsewhere')).toBeTruthy();
-    expect(screen.getByTestId('location').textContent).toBe('/master');
+    expect(screen.getByTestId('location').textContent).toBe('/');
   });
 
   it('OrgBadge shows the organisation logo, or its name when it has none', () => {

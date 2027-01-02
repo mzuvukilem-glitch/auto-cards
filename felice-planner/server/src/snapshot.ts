@@ -14,7 +14,10 @@ import type { BackupOrgSummary, BackupSummary, RestoreResult } from '../../share
 import { openDb, transaction } from './db.ts';
 import { HttpError } from './validate.ts';
 
-/** Every table that holds data, parents before children. Organisations are fixed and are not restored. */
+/**
+ * Every table that holds data, parents before children. Organisations and people (users and what they may open) are not
+ * part of a backup's data: a restore never changes who can sign in, and backup files hold no password hashes.
+ */
 const TABLES = ['budget_settings', 'rider_prices', 'recurring_items', 'weeks', 'week_allocations', 'items', 'actual_weeks', 'actual_sections', 'rider_lines'];
 
 const SQLITE_HEADER = 'SQLite format 3\0';
@@ -81,8 +84,14 @@ function prepare(data: Buffer, live: DatabaseSync): { path: string; summary: Bac
       // Every line must belong to a week, and so on. Otherwise the copy into the live database would fail halfway.
       if (bk.prepare('PRAGMA foreign_key_check').all().length > 0) throw new HttpError(400, 'That backup is damaged and cannot be restored.');
       const summary = summarise(bk);
-      const ids = (db: DatabaseSync) => (db.prepare('SELECT id, slug FROM organisations ORDER BY id').all() as Row[]).map((o) => `${o.id}:${o.slug}`).join(',');
-      if (ids(bk) !== ids(live)) throw new HttpError(400, 'That backup was made for different companies and cannot be restored here.');
+      // A company in the backup is either here already (same number and address), or not here at all: one an administrator
+      // deleted, which the restore brings back. A company that shares only its number or only its address with one here is a
+      // different company, and the backup is refused. A company added since the backup was made is not in the file; the
+      // restore empties it, and the check tells the person so.
+      const orgs = (db: DatabaseSync) => db.prepare('SELECT id, slug FROM organisations').all() as Row[];
+      const here = orgs(live);
+      const clash = orgs(bk).some((b) => here.some((l) => (l.id === b.id) !== (l.slug === b.slug)));
+      if (clash) throw new HttpError(400, 'That backup was made for different companies and cannot be restored here.');
       return { path, summary, cleanup };
     } finally {
       bk.close();
@@ -93,9 +102,18 @@ function prepare(data: Buffer, live: DatabaseSync): { path: string; summary: Bac
   }
 }
 
-/** Copies the whole database to a new file. Safe while the app is running. */
-function copyTo(db: DatabaseSync, target: string) {
+/**
+ * Copies the database to a new file, without the users and what they may open, so a backup file never holds password hashes.
+ * Safe while the app is running.
+ */
+export function copyTo(db: DatabaseSync, target: string) {
   db.exec(`VACUUM INTO ${quote(target)}`);
+  const copy = new DatabaseSync(target);
+  try {
+    copy.exec('DROP TABLE IF EXISTS user_orgs; DROP TABLE IF EXISTS users; VACUUM');
+  } finally {
+    copy.close();
+  }
 }
 
 /** Replaces the data in `db` with the data in the database at `path`, all or nothing. */
@@ -103,6 +121,9 @@ function replaceData(db: DatabaseSync, path: string) {
   db.exec(`ATTACH DATABASE ${quote(path)} AS bk`);
   try {
     transaction(db, () => {
+      // A company deleted since the backup was made comes back, with its logo and colours, before its data does.
+      const org = (db.prepare('PRAGMA main.table_info(organisations)').all() as Row[]).map((c) => String(c.name)).join(', ');
+      db.exec(`INSERT INTO main.organisations (${org}) SELECT ${org} FROM bk.organisations WHERE id NOT IN (SELECT id FROM main.organisations)`);
       for (const table of [...TABLES].reverse()) db.exec(`DELETE FROM main.${table}`);
       for (const table of TABLES) {
         // By column name, because an older database can have its columns in another order.
@@ -122,6 +143,8 @@ export interface Backups {
   check(data: Buffer): RestoreResult;
   /** Saves the current data, then replaces it with the file's. */
   restore(data: Buffer): RestoreResult;
+  /** Saves a copy of the current data in the backup folder, named `<label>-<date and time>.db`. Returns the file name. */
+  saveCopy(label: string): string;
 }
 
 /** `dir` is where the copy of the current data is saved before a restore. */
@@ -138,6 +161,12 @@ export function createBackups(db: DatabaseSync, dir: string): Backups {
       }
     },
 
+    saveCopy(label) {
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, `${label}-${stamp()}.db`);
+      copyTo(db, file);
+      return basename(file);
+    },
     check(data) {
       const backup = prepare(data, db);
       backup.cleanup();

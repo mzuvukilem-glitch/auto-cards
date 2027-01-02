@@ -22,6 +22,7 @@ describe('company colours', () => {
     const first = openDb(path);
     first.exec("UPDATE organisations SET color = '#4338ca' WHERE slug = 'felice'");
     first.exec("UPDATE organisations SET color = '#0f766e' WHERE slug = 'alur'");
+    first.exec('PRAGMA user_version = 0'); // a database from before the seeding was recorded
     first.close();
     const second = openDb(path);
     try {

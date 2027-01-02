@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { vi } from 'vitest';
-import type { Organisation } from '../../shared/types.ts';
+import type { CurrentUser, Organisation } from '../../shared/types.ts';
 import { OrgLayout, OrganisationsProvider } from '../src/org.tsx';
 
 export interface RecordedCall {
@@ -97,6 +97,12 @@ export const alur: Organisation = { id: 2, slug: 'alur', name: 'Alur', color: '#
 /** An organisation that has no logo, so the name is shown instead. */
 export const plain: Organisation = { id: 3, slug: 'plain', name: 'Plain Co', color: '#475569' };
 export const ORGS: Organisation[] = [felice, alur];
+/** The people the app is tried with: a super user, an admin and a normal user. */
+export const SUPER: CurrentUser = { id: 1, username: 'owner', displayName: 'The Owner', role: 'superuser', mustChangePassword: false };
+export const ADMIN: CurrentUser = { id: 2, username: 'keeper', displayName: 'The Keeper', role: 'admin', mustChangePassword: false };
+export const NORMAL: CurrentUser = { id: 3, username: 'sam', displayName: 'Sam', role: 'user', mustChangePassword: false };
+/** What /auth/me says for a signed-in person. */
+export const signedInAs = (user: CurrentUser) => ({ authenticated: true, user });
 
 function Where() {
   const loc = useLocation();
