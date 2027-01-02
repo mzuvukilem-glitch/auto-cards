@@ -1,7 +1,7 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import type { RiderPrice, RiderPriceImportResult } from '../../../shared/types.ts';
 import { Card, ErrorBanner, Loading, TemplateLink } from '../components.tsx';
-import { errorMessage, money, useAsync } from '../lib.ts';
+import { errorMessage, money, useAsync, useSyncedText } from '../lib.ts';
 import { OrgBadge, useCanEdit, useOrg } from '../org.tsx';
 
 /** A cost as typed. Returns null if it is empty, not a number, or negative. */
@@ -83,11 +83,9 @@ export function RiderPricesPage() {
 function PriceRow({ price, onSaved, onDeleted }: { price: RiderPrice; onSaved: (p: RiderPrice) => void; onDeleted: () => void }) {
   const { api } = useOrg();
   const canEdit = useCanEdit();
-  const [name, setName] = useState(price.name);
-  const [cost, setCost] = useState(String(price.cost));
+  const [name, setName] = useSyncedText(price.name);
+  const [cost, setCost] = useSyncedText(String(price.cost));
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setName(price.name), [price.name]);
-  useEffect(() => setCost(String(price.cost)), [price.cost]);
 
   async function save() {
     const value = parseCost(cost);

@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { SUGGESTED_ITEMS, hasRiderCost, type CategoryKey } from '../../shared/categories.ts';
 import type { LineItem } from '../../shared/types.ts';
 import type { ItemInput, RiderLineInput } from './api.ts';
 import { ErrorBanner } from './components.tsx';
-import { errorMessage, money } from './lib.ts';
+import { errorMessage, money, useSyncedText } from './lib.ts';
 import { CopyRiderPanel } from './CopyRider.tsx';
 import { useCanEdit } from './org.tsx';
 import { RiderCalculator, type RiderTools } from './RiderCalculator.tsx';
@@ -184,11 +184,12 @@ function ItemRow({
   onSaved: (item: LineItem) => void;
   onDeleted: () => void;
 }) {
-  const [name, setName] = useState(item.name);
-  const [amount, setAmount] = useState(String(rateOf(item, withSlots)));
-  const [rider, setRider] = useState(String(item.riderCost));
-  const [notes, setNotes] = useState(item.notes);
-  const [slots, setSlots] = useState(String(item.slots ?? 1));
+  // Each field follows its saved value separately, so typing in one field is never overwritten by another field's save finishing.
+  const [name, setName] = useSyncedText(item.name);
+  const [amount, setAmount] = useSyncedText(String(rateOf(item, withSlots)));
+  const [rider, setRider] = useSyncedText(String(item.riderCost));
+  const [notes, setNotes] = useSyncedText(item.notes);
+  const [slots, setSlots] = useSyncedText(String(item.slots ?? 1));
   const [error, setError] = useState<string | null>(null);
   const [calcOpen, setCalcOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
@@ -196,15 +197,6 @@ function ItemRow({
   const calculated = (item.riderItems ?? 0) > 0;
   // Only a booking that has a rider can be copied.
   const copyTo = riderTools?.copyTo && (item.riderCost > 0 || calculated) ? riderTools.copyTo : undefined;
-
-  // Follow the saved values when they change from outside this row (for example after a file import
-  // updates a rate). Each field has its own effect, so typing in one field is never overwritten by
-  // another field's save finishing.
-  useEffect(() => setName(item.name), [item.name]);
-  useEffect(() => setAmount(String(rateOf(item, withSlots))), [item.amount, item.rate, withSlots]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => setRider(String(item.riderCost)), [item.riderCost]);
-  useEffect(() => setNotes(item.notes), [item.notes]);
-  useEffect(() => setSlots(String(item.slots ?? 1)), [item.slots]);
 
   async function save() {
     const value = parseMoney(amount);

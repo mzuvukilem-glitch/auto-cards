@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { Fragment, useId, useMemo, useState, type FormEvent } from 'react';
 import { NavLink, useNavigate, useParams } from 'react-router-dom';
 import { allocationSpend } from '../../../shared/allocations.ts';
 import { CATEGORIES, MONTH_NAMES, hasRiderCost, isIgnoredLump, monthLabel, weekLabel } from '../../../shared/categories.ts';
@@ -6,7 +6,7 @@ import type { Item, WeekDetail, WeekSummary } from '../../../shared/types.ts';
 import { AllocationBar } from '../allocation.tsx';
 import { Card, ErrorBanner, Loading } from '../components.tsx';
 import { CategorySection, type LineActions } from '../ItemEditor.tsx';
-import { errorMessage, money, useAsync } from '../lib.ts';
+import { errorMessage, money, useAsync, useSyncedText } from '../lib.ts';
 import { OrgBadge, useCanEdit, useOrg } from '../org.tsx';
 import { type RiderTools } from '../RiderCalculator.tsx';
 import { HostImport } from '../Hosts.tsx';
@@ -311,9 +311,8 @@ function WeekEditor({ weekId, onChanged, onDeleted }: { weekId: number; onChange
 function WeekNotes({ week }: { week: WeekDetail }) {
   const { api } = useOrg();
   const canEdit = useCanEdit();
-  const [notes, setNotes] = useState(week.notes);
+  const [notes, setNotes] = useSyncedText(week.notes);
   const [status, setStatus] = useState<string | null>(null);
-  useEffect(() => setNotes(week.notes), [week.notes]);
 
   async function save() {
     if (notes.trim() === week.notes) return;

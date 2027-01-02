@@ -5,6 +5,20 @@ const zar0 = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR'
 const zar2 = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', minimumFractionDigits: 2 });
 const compactNum = new Intl.NumberFormat('en-ZA', { notation: 'compact', maximumFractionDigits: 1 });
 
+/**
+ * The text of a field being edited. It starts as `saved` and follows it when it changes from outside (a save, an import),
+ * but it is never reset just because the field appeared. Doing that from an effect is a race: the effect can run after the
+ * person has started typing, and puts back the old text, so the first characters are lost or the field is not cleared.
+ */
+export function useSyncedText(saved: string): [string, (text: string) => void] {
+  const [text, setText] = useState(saved);
+  const [seen, setSeen] = useState(saved);
+  if (seen !== saved) {
+    setSeen(saved);
+    setText(saved);
+  }
+  return [text, setText];
+}
 export const money = (n: number) => zar2.format(n);
 export const money0 = (n: number) => zar0.format(n);
 export const moneyCompact = (n: number) => `R${compactNum.format(n)}`;

@@ -1,11 +1,11 @@
 // Lump sums for Resident DJs and Hosts & Promoters: set on a week, shown with what has been taken off them, and
 // added up on the dashboards and reports.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ALLOCATIONS, MAX_ALLOCATION, allocationStatus, type AllocationState } from '../../shared/allocations.ts';
 import type { AllocationCell, AllocationPair, AllocationReport, GroupBy, Organisation } from '../../shared/types.ts';
 import { Card, ErrorBanner, Loading } from './components.tsx';
-import { errorMessage, money, useAsync } from './lib.ts';
+import { errorMessage, money, useAsync, useSyncedText } from './lib.ts';
 import { useCanEdit } from './org.tsx';
 
 /** "R 500,00 under", "R 200,00 over" or "on the lump sum", so which side of it you are on never depends on colour. */
@@ -33,9 +33,8 @@ export function AllocationBar({
   onSave: (value: number | null) => Promise<void>;
 }) {
   const canEdit = useCanEdit();
-  const [text, setText] = useState(allocated === null ? '' : String(allocated));
+  const [text, setText] = useSyncedText(allocated === null ? '' : String(allocated));
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => setText(allocated === null ? '' : String(allocated)), [allocated]);
 
   async function save() {
     const value = text.trim() === '' ? null : Number(text);
